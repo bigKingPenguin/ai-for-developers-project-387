@@ -1,0 +1,87 @@
+[
+  {
+    "field": "guestName",
+    "input": " Аня ",
+    "value": "Аня"
+  },
+  {
+    "field": "guestName",
+    "input": " А  🐈 ",
+    "value": "А  🐈"
+  },
+  {
+    "field": "guestName",
+    "input": "🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉",
+    "value": "🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉"
+  },
+  {
+    "field": "guestName",
+    "input": "е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́",
+    "value": "е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́"
+  },
+  {
+    "field": "guestName",
+    "input": "  ",
+    "code": "required"
+  },
+  {
+    "field": "guestName",
+    "input": "яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя",
+    "code": "too_long"
+  },
+  {
+    "field": "guestName",
+    "input": "е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́е́й",
+    "code": "too_long"
+  },
+  {
+    "field": "guestName",
+    "input": "А\nБ",
+    "code": "must_be_single_line"
+  },
+  {
+    "field": "guestName",
+    "input": "А Б",
+    "code": "must_be_single_line"
+  },
+  {
+    "field": "guestEmail",
+    "input": " anna+work@example.org ",
+    "value": "anna+work@example.org"
+  },
+  {
+    "field": "guestEmail",
+    "input": " a.b@sub.example.org",
+    "value": "a.b@sub.example.org"
+  },
+  {
+    "field": "guestEmail",
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.org",
+    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.org"
+  },
+  {
+    "field": "guestEmail",
+    "input": " ",
+    "code": "required"
+  },
+  {
+    "field": "guestEmail",
+    "input": "anna@",
+    "code": "invalid_email"
+  },
+  {
+    "field": "guestEmail",
+    "input": "a@example.org, b@example.org",
+    "code": "invalid_email"
+  },
+  {
+    "field": "guestEmail",
+    "input": "Test <a@example.org>",
+    "code": "invalid_email"
+  },
+  {
+    "field": "guestEmail",
+    "input": "a..b@example.org",
+    "code": "invalid_email"
+  }
+]

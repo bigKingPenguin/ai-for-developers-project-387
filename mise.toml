@@ -1,0 +1,80 @@
+[settings]
+experimental = true
+lockfile_platforms = ["macos-arm64", "linux-x64"]
+
+[tools]
+node = "24.18.0"
+go = "1.27.4"
+golangci-lint = "2.15.0"
+hk = "2.15.0"
+pitchfork = "2.37.0"
+
+[env]
+GOTOOLCHAIN = "local"
+CGO_ENABLED = "0"
+
+[tasks.deps]
+run = ["npm --prefix frontend ci", "npm --prefix contract ci", "go -C backend mod download", "frontend/node_modules/.bin/playwright-core install --with-deps chromium --only-shell"]
+
+[tasks.lint]
+depends = ["lint:go", "lint:web"]
+
+[tasks."lint:go"]
+dir = "backend"
+run = "golangci-lint run ./..."
+
+[tasks."lint:web"]
+dir = "frontend"
+run = "npm run lint"
+
+[tasks.typecheck]
+dir = "frontend"
+run = "npm run typecheck"
+
+[tasks."build:server"]
+dir = "backend"
+run = "go build -o ../build/server ."
+
+[tasks."build:web"]
+dir = "frontend"
+run = "npm run build"
+
+[tasks.build]
+depends = ["build:server", "build:web"]
+
+[tasks.test]
+depends = ["build"]
+run = ["go -C backend test ./...", "npm --prefix frontend test"]
+
+[tasks."test:focus"]
+depends = ["build"]
+dir = "frontend"
+run = "node --test tests/focus.browser.ts"
+
+[tasks."test:catalog"]
+depends = ["build"]
+dir = "frontend"
+run = "node --test tests/catalog.browser.ts"
+
+[tasks.check]
+depends = ["api:check", "lint", "typecheck", "test", "test:focus", "test:catalog", "test:booking"]
+
+[tasks."test:booking"]
+depends = ["build"]
+dir = "frontend"
+run = "node --test tests/booking.browser.ts"
+
+[daemons.web]
+run = "exec npm --prefix frontend run dev"
+ready_port = 5173
+
+[daemons.server]
+init = ["mise run build"]
+run = "exec ./build/server"
+ready_port = 8080
+
+[tasks."api:generate"]
+run = "node contract/generate.mjs update"
+
+[tasks."api:check"]
+run = "node contract/generate.mjs check"

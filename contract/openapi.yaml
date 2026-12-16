@@ -1,0 +1,657 @@
+openapi: 3.0.0
+info:
+  title: By Appointment Only
+  version: 0.0.0
+tags: []
+paths:
+  /api/appointments:
+    post:
+      operationId: createAppointment
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidRequestBody'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingTypeNotFoundBody'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotUnavailableBody'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestBodyTooLargeBody'
+        '415':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnsupportedMediaTypeBody'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - fields
+                properties:
+                  code:
+                    $ref: '#/components/schemas/ValidationFailureCode'
+                  fields:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AppointmentFieldError'
+                    minItems: 1
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUnavailableBody'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAppointmentInput'
+  /api/appointments/upcoming:
+    get:
+      operationId: listUpcomingAppointments
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UpcomingAppointment'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUnavailableBody'
+  /api/meeting-types:
+    post:
+      operationId: createMeetingType
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingType'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidRequestBody'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DuplicateMeetingTypeBody'
+        '413':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestBodyTooLargeBody'
+        '415':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnsupportedMediaTypeBody'
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - fields
+                properties:
+                  code:
+                    $ref: '#/components/schemas/ValidationFailureCode'
+                  fields:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MeetingTypeFieldError'
+                    minItems: 1
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUnavailableBody'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeetingTypeInput'
+    get:
+      operationId: listMeetingTypes
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MeetingType'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUnavailableBody'
+  /api/meeting-types/{meetingTypeId}/availability:
+    get:
+      operationId: getMeetingTypeAvailability
+      parameters:
+        - name: meetingTypeId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Availability'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingTypeNotFoundBody'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalErrorBody'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUnavailableBody'
+components:
+  schemas:
+    Appointment:
+      type: object
+      required:
+        - id
+        - meetingType
+        - date
+        - start
+        - end
+        - guestName
+        - guestEmail
+      properties:
+        id:
+          type: string
+          minLength: 1
+        meetingType:
+          $ref: '#/components/schemas/MeetingType'
+        date:
+          type: string
+          format: date
+        start:
+          $ref: '#/components/schemas/MoscowTime'
+        end:
+          $ref: '#/components/schemas/MoscowTime'
+        guestName:
+          type: string
+        guestEmail:
+          type: string
+    AppointmentFieldError:
+      anyOf:
+        - type: object
+          required:
+            - field
+            - code
+          properties:
+            field:
+              type: string
+              enum:
+                - meetingTypeId
+            code:
+              type: string
+              enum:
+                - required
+                - invalid_type
+          allOf:
+            - $ref: '#/components/schemas/FieldError'
+        - type: object
+          required:
+            - field
+            - code
+          properties:
+            field:
+              type: string
+              enum:
+                - date
+            code:
+              type: string
+              enum:
+                - required
+                - invalid_type
+                - invalid_date
+                - non_working_day
+          allOf:
+            - $ref: '#/components/schemas/FieldError'
+        - type: object
+          required:
+            - field
+            - code
+          properties:
+            field:
+              type: string
+              enum:
+                - start
+            code:
+              type: string
+              enum:
+                - required
+                - invalid_type
+                - invalid_time
+                - invalid_start
+          allOf:
+            - $ref: '#/components/schemas/FieldError'
+        - type: object
+          required:
+            - field
+            - code
+          properties:
+            field:
+              type: string
+              enum:
+                - guestName
+            code:
+              type: string
+              enum:
+                - required
+                - invalid_type
+                - too_long
+                - must_be_single_line
+          allOf:
+            - $ref: '#/components/schemas/FieldError'
+        - type: object
+          required:
+            - field
+            - code
+          properties:
+            field:
+              type: string
+              enum:
+                - guestEmail
+            code:
+              type: string
+              enum:
+                - required
+                - invalid_type
+                - invalid_email
+          allOf:
+            - $ref: '#/components/schemas/FieldError'
+      x-go-type: FieldError
+    Availability:
+      type: object
+      required:
+        - days
+      properties:
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/AvailabilityDay'
+          minItems: 14
+          maxItems: 14
+    AvailabilityDay:
+      type: object
+      required:
+        - date
+        - slots
+      properties:
+        date:
+          type: string
+          format: date
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Slot'
+    CreateAppointmentInput:
+      type: object
+      required:
+        - meetingTypeId
+        - date
+        - start
+        - guestName
+        - guestEmail
+      properties:
+        meetingTypeId:
+          type: string
+        date:
+          type: string
+          format: date
+          x-go-type: string
+        start:
+          $ref: '#/components/schemas/MoscowTime'
+        guestName:
+          type: string
+          description: Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points.
+        guestEmail:
+          type: string
+          description: Trim leading and trailing Unicode whitespace, then require one syntactically valid email address.
+      additionalProperties: false
+    DuplicateMeetingTypeBody:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - duplicate_meeting_type
+      additionalProperties: false
+    FieldError:
+      type: object
+      required:
+        - field
+        - code
+      properties:
+        field:
+          type: string
+          enum:
+            - title
+            - description
+            - durationMinutes
+            - meetingTypeId
+            - date
+            - start
+            - guestName
+            - guestEmail
+        code:
+          type: string
+          enum:
+            - required
+            - invalid_type
+            - too_long
+            - must_be_single_line
+            - invalid_date
+            - non_working_day
+            - invalid_time
+            - invalid_start
+            - unsupported_duration
+            - invalid_email
+    InternalErrorBody:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - internal_error
+      additionalProperties: false
+    InvalidRequestBody:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - invalid_request
+      additionalProperties: false
+    MeetingType:
+      type: object
+      required:
+        - id
+        - title
+        - description
+        - durationMinutes
+      properties:
+        id:
+          type: string
+          minLength: 1
+        title:
+          type: string
+        description:
+          type: string
+        durationMinutes:
+          type: number
+          enum:
+            - 15
+            - 30
+            - 60
+    MeetingTypeFieldError:
+      anyOf:
+        - type: object
+          required:
+            - field
+            - code
+          properties:
+            field:
+              type: string
+              enum:
+                - title
+            code:
+              type: string
+              enum:
+                - required
+                - invalid_type
+                - too_long
+                - must_be_single_line
+          allOf:
+            - $ref: '#/components/schemas/FieldError'
+        - type: object
+          required:
+            - field
+            - code
+          properties:
+            field:
+              type: string
+              enum:
+                - description
+            code:
+              type: string
+              enum:
+                - required
+                - invalid_type
+                - too_long
+          allOf:
+            - $ref: '#/components/schemas/FieldError'
+        - type: object
+          required:
+            - field
+            - code
+          properties:
+            field:
+              type: string
+              enum:
+                - durationMinutes
+            code:
+              type: string
+              enum:
+                - required
+                - invalid_type
+                - unsupported_duration
+          allOf:
+            - $ref: '#/components/schemas/FieldError'
+      x-go-type: FieldError
+    MeetingTypeInput:
+      type: object
+      required:
+        - title
+        - description
+        - durationMinutes
+      properties:
+        title:
+          type: string
+          description: Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points.
+        description:
+          type: string
+          description: Trim leading and trailing Unicode whitespace, then require 1–500 Unicode code points. Preserve internal spaces and line breaks.
+        durationMinutes:
+          type: number
+          enum:
+            - 15
+            - 30
+            - 60
+          x-go-type: json.Number
+      additionalProperties: false
+    MeetingTypeNotFoundBody:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - meeting_type_not_found
+      additionalProperties: false
+    MoscowTime:
+      type: string
+      pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
+    RequestBodyTooLargeBody:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - request_body_too_large
+      additionalProperties: false
+    ServiceUnavailableBody:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - service_unavailable
+      additionalProperties: false
+    Slot:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          $ref: '#/components/schemas/MoscowTime'
+        end:
+          $ref: '#/components/schemas/MoscowTime'
+    SlotUnavailableBody:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - slot_unavailable
+      additionalProperties: false
+    UnsupportedMediaTypeBody:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - unsupported_media_type
+      additionalProperties: false
+    UpcomingAppointment:
+      type: object
+      required:
+        - id
+        - meetingType
+        - date
+        - start
+        - end
+        - guestName
+        - guestEmail
+        - isCurrent
+      properties:
+        id:
+          type: string
+          minLength: 1
+        meetingType:
+          $ref: '#/components/schemas/MeetingType'
+        date:
+          type: string
+          format: date
+        start:
+          $ref: '#/components/schemas/MoscowTime'
+        end:
+          $ref: '#/components/schemas/MoscowTime'
+        guestName:
+          type: string
+        guestEmail:
+          type: string
+        isCurrent:
+          type: boolean
+    ValidationFailureCode:
+      type: string
+      enum:
+        - validation_failed

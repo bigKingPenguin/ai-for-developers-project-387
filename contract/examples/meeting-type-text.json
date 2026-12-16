@@ -1,0 +1,13 @@
+[
+  { "name": "Крайние пробелы Unicode", "field": "title", "prefix": "\u0085\u2003", "text": "Я и  Ты", "suffix": "\u00a0" },
+  { "name": "Пусто после TrimSpace", "field": "description", "text": "\u2009\u0085", "error": "required" },
+  { "name": "100 букв кириллицы после нормализации", "field": "title", "prefix": "\u0085", "text": "Я", "repeat": 100, "suffix": "\u2003" },
+  { "name": "101 буква кириллицы после нормализации", "field": "title", "prefix": "\u0085", "text": "Я", "repeat": 101, "suffix": "\u2003", "error": "too_long" },
+  { "name": "100 эмодзи после нормализации", "field": "title", "prefix": "\u3000", "text": "🚀", "repeat": 100, "suffix": " " },
+  { "name": "101 эмодзи", "field": "title", "text": "🚀", "repeat": 101, "error": "too_long" },
+  { "name": "500 кодовых точек с комбинируемым знаком", "field": "description", "prefix": " ", "text": "е\u0301", "repeat": 250 },
+  { "name": "501 кодовая точка", "field": "description", "text": "е\u0301", "repeat": 250, "suffix": "я", "error": "too_long" },
+  { "name": "Абзацы в описании", "field": "description", "text": "Один\n\nДва" },
+  { "name": "Перенос строки в названии", "field": "title", "text": "Один\nДва", "error": "must_be_single_line" },
+  { "name": "Разделитель строк Unicode в названии", "field": "title", "text": "Один\u2028Два", "error": "must_be_single_line" }
+]
