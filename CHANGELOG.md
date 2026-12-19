@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0 (2026-12-19)
+
+
+### Features
+
+* настроить OpenCode в GitHub Actions ([#2](https://github.com/bigKingPenguin/ai-for-developers-project-387/issues/2)) ([1f8c268](https://github.com/bigKingPenguin/ai-for-developers-project-387/commit/1f8c268e705b718bacca7ef2ac50997000b46adc))
+
 ## 1.0.0 (2026-12-06)
 
 
