@@ -119,6 +119,38 @@ docker run -d --name bao -e PORT=9090 -p 127.0.0.1:9090:9090 \
 
 3. В открывшейся сессии попросите: «Через Render MCP покажи доступные workspace (`list_workspaces`)». Затем: «Выбери workspace с демо и покажи его сервисы (`list_services`)». Подключение проверено, когда возвращается нужный workspace, а в списке есть `by-appointment-only`. Сам по себе статус `connected` не подтверждает авторизацию. При `unauthorized` проверьте, что ключ действителен и введён при запуске этой сессии; если сервис не виден, проверьте workspace и право **Services → Read**.
 
+## OpenCode в GitHub Actions
+
+Workflow `.github/workflows/opencode.yml` запускает агента по новым комментариям:
+
+- `/opencode …`
+- `/oc …`
+
+Поддерживаются комментарии в Issue, в обсуждении PR и к строкам diff (`pull_request_review_comment`). Запуск разрешён только для доверенного логина `bigKingPenguin`; комментарии ботов игнорируются.
+
+Параметры выполнения зафиксированы:
+
+- OpenCode CLI `2.5.1`
+- Node.js `24`
+- модель `opencode/deepseek-v4.1-flash`
+- флаги `--standalone --archived --auto`
+
+Разделение токенов:
+
+- `GH_TOKEN=${{ secrets.GITHUB_TOKEN }}` — публикация комментариев и работа с Issue/PR через GitHub API.
+- `actions/checkout` использует `secrets.AGENT_GITHUB_TOKEN` — push в ветки.
+- если агент создаёт PR через `gh`, он временно переопределяет `GH_TOKEN` на `AGENT_GITHUB_TOKEN` для этой команды.
+
+Защита от недоверенного кода:
+
+- для PR из fork агент не запускается даже при комментарии доверенного автора;
+- workflow публикует безопасное уведомление и не передаёт секреты в выполнение.
+
+Ограничения OpenCode:
+
+- в `opencode.json` запрещён `external_directory` с исключением для `~/.agents/skills/*`;
+- в CI через `OPENCODE_CONFIG_CONTENT` явно запрещён `question`, чтобы агент работал автономно без интерактивных подтверждений.
+
 ## Команды разработки
 
 Запускайте команды из корня репозитория.
