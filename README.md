@@ -146,6 +146,16 @@ Workflow `.github/workflows/opencode.yml` запускает агента по �
 - для PR из fork агент не запускается даже при комментарии доверенного автора;
 - workflow публикует безопасное уведомление и не передаёт секреты в выполнение.
 
+Workflow `.github/workflows/opencode-triage.yml` выполняет автотриаж новых Issue (`issues.opened`) через скилл `triage`.
+
+- Запуск разрешён только для доверенного логина `bigKingPenguin`; issue от ботов игнорируются.
+- Повторный автотриаж пропускается, если у issue уже есть статус из завершённых состояний: `needs-info`, `ready-for-agent`, `ready-for-human` или `wontfix`. Метка `needs-triage` запуск **не** блокирует.
+- Права минимальные: `contents: read`, `issues: write`.
+- Параллельные запуски ограничены `concurrency` на номер issue, `cancel-in-progress: false`.
+- Тайм-ауты зафиксированы на уровне job и шага запуска агента.
+- Используются те же версии, что и в ручном запуске по комментариям: Node.js `24`, OpenCode CLI `2.5.1`, модель `opencode/deepseek-v4.1-flash`.
+- Для публикации комментариев используется только `GH_TOKEN=${{ secrets.GITHUB_TOKEN }}`; `AGENT_GITHUB_TOKEN` в автотриаже не используется.
+
 Ограничения OpenCode:
 
 - в `opencode.json` запрещён `external_directory` с исключением для `~/.agents/skills/*`;
