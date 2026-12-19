@@ -6,6 +6,9 @@ on:
   pull_request_review_comment:
     types: [created]
 
+run-name: >-
+  opencode|event=${{ github.event_name }}|target=${{ github.event_name == 'pull_request_review_comment' && format('pr:{0}', github.event.pull_request.number) || (github.event.issue.pull_request && format('pr:{0}', github.event.issue.number) || format('issue:{0}', github.event.issue.number)) }}|cmd=${{ (contains(github.event.comment.body, ' /oc') || startsWith(github.event.comment.body, '/oc') || contains(github.event.comment.body, ' /opencode') || startsWith(github.event.comment.body, '/opencode')) && 'admitted' || 'other' }}|trusted=${{ contains(fromJSON('["bigKingPenguin"]'), github.event.comment.user.login) && 'yes' || 'no' }}
+
 permissions: {}
 
 concurrency:
@@ -125,10 +128,18 @@ jobs:
 
             const currentRunId = Number(process.env.GITHUB_RUN_ID)
             const currentAttempt = Number(process.env.GITHUB_RUN_ATTEMPT || "1")
+            const expectedTarget = `target=pr:${prNumber}`
+            const allowedEvents = ["event=issue_comment", "event=pull_request_review_comment"]
+
             const previousAttempts = runs
               .filter((run) =>
-                run.id !== currentRunId &&
-                (run.pull_requests || []).some((pr) => pr.number === prNumber))
+                Number(run.id) !== currentRunId &&
+                Number(run.id) < currentRunId &&
+                typeof run.name === "string" &&
+                run.name.includes(expectedTarget) &&
+                run.name.includes("|cmd=admitted|") &&
+                run.name.includes("|trusted=yes") &&
+                allowedEvents.some((event) => run.name.includes(event)))
               .reduce((sum, run) => sum + Number(run.run_attempt || 1), 0)
 
             const attemptsSpent = previousAttempts + currentAttempt
@@ -137,11 +148,26 @@ jobs:
             core.setOutput("attempts_left", String(Math.max(0, maxAttempts - attemptsSpent)))
             core.setOutput("allowed", attemptsSpent <= maxAttempts ? "true" : "false")
 
+      - name: Preflight model key
+        id: preflight
+        if: >-
+          steps.context.outputs.is_fork != 'true' &&
+          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true')
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          reason=""
+          if [ -z "${OPENCODE_API_KEY:-}" ]; then
+            reason="infra"
+          fi
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
         id: checkout
         if: >-
           steps.context.outputs.is_fork != 'true' &&
-          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true')
+          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true') &&
+          steps.preflight.outputs.reason == ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.AGENT_GITHUB_TOKEN }}
@@ -150,7 +176,8 @@ jobs:
         id: setup-node
         if: >-
           steps.context.outputs.is_fork != 'true' &&
-          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true')
+          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true') &&
+          steps.preflight.outputs.reason == ''
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.x
@@ -159,15 +186,17 @@ jobs:
         id: install-opencode
         if: >-
           steps.context.outputs.is_fork != 'true' &&
-          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true')
+          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true') &&
+          steps.preflight.outputs.reason == ''
         timeout-minutes: 2
-        run: npm install --global @opencode/cli@2.5.1 # jactionlint ignore=adhoc-packages
+        run: npm install --global --allow-scripts=@opencode/cli @opencode/cli@2.5.1 # jactionlint ignore=adhoc-packages
 
       - name: Configure git author
         id: configure-git
         if: >-
           steps.context.outputs.is_fork != 'true' &&
-          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true')
+          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true') &&
+          steps.preflight.outputs.reason == ''
         run: |
           git config --global user.name "opencode-agent"
           git config --global user.email "opencode-agent@users.noreply.github.com"
@@ -176,7 +205,8 @@ jobs:
         id: run-agent
         if: >-
           steps.context.outputs.is_fork != 'true' &&
-          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true')
+          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true') &&
+          steps.preflight.outputs.reason == ''
         continue-on-error: true
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
@@ -189,6 +219,7 @@ jobs:
         run: |
           set +e
           EXTRA_CONTEXT=""
+          MODEL_STATE="unknown"
           if [ -n "$REVIEW_CONTEXT" ]; then
             EXTRA_CONTEXT="The command was posted as a line comment in PR diff. Context JSON: $REVIEW_CONTEXT. Use it to target the correct file and line in your response."
           fi
@@ -207,28 +238,40 @@ jobs:
             Post one answer with gh issue comment $NUMBER --body-file - in the language of the comment.
             Comment:
             $COMMENT_BODY
-          " < /dev/null
+          " < /dev/null > "$RUNNER_TEMP/opencode-agent.log" 2>&1
           exit_code=$?
+          if [ "$exit_code" -eq 0 ] || [ "$exit_code" -eq 124 ] || [ "$exit_code" -eq 137 ]; then
+            MODEL_STATE="yes"
+          fi
           echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
+          echo "model_state=$MODEL_STATE" >> "$GITHUB_OUTPUT"
           if [ "$exit_code" -eq 0 ]; then
             echo "result=ok" >> "$GITHUB_OUTPUT"
           elif [ "$exit_code" -eq 124 ] || [ "$exit_code" -eq 137 ]; then
             echo "result=timeout" >> "$GITHUB_OUTPUT"
+          elif [ "$exit_code" -eq 127 ]; then
+            echo "result=infra" >> "$GITHUB_OUTPUT"
           else
             echo "result=agent_failed" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Determine fallback reason
         id: fallback
-        if: always() && steps.context.outputs.is_pr == 'true' && steps.context.outputs.is_fork != 'true'
+        if: always() && steps.context.outputs.is_fork != 'true'
         run: |
           reason=""
-          if [ "${{ steps.budget.outputs.allowed }}" = "false" ]; then
+          if [ "${{ steps.preflight.outputs.reason }}" = "infra" ]; then
+            reason="infra"
+          elif [ "${{ steps.context.outputs.is_pr }}" = "true" ] && [ "${{ steps.budget.outputs.allowed }}" = "false" ]; then
             reason="limit_exhausted"
           elif [ "${{ steps.run-agent.outputs.result }}" = "timeout" ]; then
             reason="timeout"
+          elif [ "${{ steps.run-agent.outputs.result }}" = "infra" ]; then
+            reason="infra"
           elif [ "${{ steps.run-agent.outputs.result }}" = "agent_failed" ]; then
             reason="agent_failed"
+          elif [ "${{ steps.context.outputs.is_pr }}" != "true" ] && [ "${{ steps.run-agent.outcome }}" != "success" ]; then
+            reason="infra"
           elif [ "${{ steps.run-agent.outputs.result }}" != "ok" ]; then
             reason="infra"
           fi
@@ -248,11 +291,20 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ATTEMPTS_SPENT: ${{ steps.budget.outputs.attempts_spent }}
           ATTEMPTS_LEFT: ${{ steps.budget.outputs.attempts_left }}
+          MODEL_STATE: ${{ steps.run-agent.outputs.model_state }}
         run: |
+          if [ "$REASON" = "limit_exhausted" ] || ([ "$REASON" = "infra" ] && [ "${MODEL_STATE:-no}" = "no" ]); then
+            MODEL_NOTE="Модель не запускалась."
+          elif [ "${MODEL_STATE:-unknown}" = "yes" ]; then
+            MODEL_NOTE="Модель запускалась, но завершилась с ошибкой."
+          else
+            MODEL_NOTE="Не удалось достоверно определить, запускалась ли модель."
+          fi
           gh issue comment "$NUMBER" --body-file - <<EOF
-          Автозапуск OpenCode завершён без вызова модели.
+          Автозапуск OpenCode завершён технической ошибкой.
 
           - reason: \`$REASON\`
+          - model: $MODEL_NOTE
           - pr: #$NUMBER
           - head_sha: \`$SHA\`
           - run: $RUN_URL
@@ -260,9 +312,17 @@ jobs:
           - budget_left: ${ATTEMPTS_LEFT:-0}
           EOF
 
+      - name: Show agent log tail
+        if: always() && steps.run-agent.outcome != ''
+        run: |
+          if [ -f "$RUNNER_TEMP/opencode-agent.log" ]; then
+            echo "OpenCode log tail:"
+            tail -n 80 "$RUNNER_TEMP/opencode-agent.log"
+          fi
+
       - name: Mark run as failed for technical reasons
         if: >-
           always() &&
           steps.fallback.outputs.reason != '' &&
-          steps.fallback.outputs.reason != 'limit_exhausted'
+          !(steps.context.outputs.is_pr == 'true' && steps.fallback.outputs.reason == 'limit_exhausted')
         run: exit 1

@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: read
-  actions: write
 
 concurrency:
   group: pr-browser-check-${{ github.event.pull_request.number }}
@@ -35,6 +34,21 @@ jobs:
       - name: Install dependencies
         run: mise run deps
 
+      - name: Verify checked out SHA
+        id: verify-sha
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/browser
+          actual_sha="$(git rev-parse HEAD)"
+          printf '%s\n' "$EXPECTED_SHA" > artifacts/browser/expected-sha.txt
+          printf '%s\n' "$actual_sha" > artifacts/browser/actual-sha.txt
+          if [ "$actual_sha" != "$EXPECTED_SHA" ]; then
+            echo "SHA mismatch: expected $EXPECTED_SHA, got $actual_sha"
+            exit 1
+          fi
+
       - name: Run browser tests
         id: browser-tests
         env:
@@ -57,17 +71,19 @@ jobs:
           fi
           echo "exit_code=$status" >> "$GITHUB_OUTPUT"
 
-      - name: Capture browser screenshots
+      - name: Capture booking scenario trace and screenshots
+        id: scenario-artifacts
         if: always()
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          set +e
           mkdir -p artifacts/browser/screenshots
           if [ ! -x ./build/server ]; then
             mise run build
           fi
-          node --input-type=module <<'EOF'
+          node --input-type=module <<'EOF' > artifacts/browser/scenario.log 2>&1
           import { spawn } from "node:child_process"
           import { mkdir, writeFile } from "node:fs/promises"
           import { once } from "node:events"
@@ -97,12 +113,37 @@ jobs:
 
           const { chromium } = await import(path.resolve("frontend/node_modules/playwright-core/index.mjs"))
           const browser = await chromium.launch()
-          const page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 } })
-          for (const route of ["/", "/book", "/manage"]) {
-            await page.goto(route)
-            const filename = route === "/" ? "home.png" : `${route.slice(1)}.png`
-            await page.screenshot({ path: path.join(screenshotDir, filename), fullPage: true })
-          }
+          const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } })
+          await context.tracing.start({ screenshots: true, snapshots: true })
+          const page = await context.newPage()
+
+          await page.request.post("/api/meeting-types", {
+            data: {
+              title: "Консультация",
+              description: "Проверочный сценарий",
+              durationMinutes: 30,
+            },
+          })
+
+          await page.goto("/book")
+          await page.screenshot({ path: path.join(screenshotDir, "01-catalog.png"), fullPage: true })
+          const cardLink = page.getByRole("listitem").first().getByRole("link").first()
+          await cardLink.click()
+          await page.waitForURL(/\/book\/[^/]+$/)
+          await page.screenshot({ path: path.join(screenshotDir, "02-calendar.png"), fullPage: true })
+          const day = page.locator('[data-slot=calendar-cell-trigger]:not([aria-disabled=true]):not([data-outside-view])').first()
+          if (!await day.count()) await page.getByRole("button", { name: "Следующий месяц" }).click()
+          await day.click()
+          await page.getByRole("button", { name: /:\d{2}$/ }).first().click()
+          await page.getByRole("button", { name: "Продолжить" }).click()
+          await page.waitForURL(/\/confirm$/)
+          await page.getByLabel("Имя", { exact: true }).fill("Scenario User")
+          await page.getByLabel("Email", { exact: true }).fill("scenario@example.org")
+          await page.screenshot({ path: path.join(screenshotDir, "03-confirm.png"), fullPage: true })
+          await page.getByRole("button", { name: "Подтвердить бронирование" }).click()
+          await page.getByText("Встреча забронирована", { exact: true }).waitFor()
+          await page.screenshot({ path: path.join(screenshotDir, "04-success.png"), fullPage: true })
+          await context.tracing.stop({ path: path.resolve("artifacts/browser/booking-scenario-trace.zip") })
 
           await writeFile(
             path.resolve("artifacts/browser/metadata.json"),
@@ -111,16 +152,29 @@ jobs:
                 headSha: process.env.PR_HEAD_SHA,
                 capturedAt: new Date().toISOString(),
                 baseURL,
-                screenshots: ["home.png", "book.png", "manage.png"],
+                scenario: "booking-flow",
+                screenshots: [
+                  "01-catalog.png",
+                  "02-calendar.png",
+                  "03-confirm.png",
+                  "04-success.png",
+                ],
+                trace: "booking-scenario-trace.zip",
               },
               null,
               2,
             ),
           )
 
+          await context.close()
           await browser.close()
           server.kill("SIGTERM")
           EOF
+          status=$?
+          echo "exit_code=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" -ne 0 ]; then
+            echo "Scenario artifact capture failed. See artifacts/browser/scenario.log"
+          fi
 
       - name: Upload browser artifacts
         if: always()
@@ -132,5 +186,5 @@ jobs:
           retention-days: 14
 
       - name: Fail if browser tests failed
-        if: steps.browser-tests.outputs.exit_code != '0'
+        if: steps.browser-tests.outputs.exit_code != '0' || steps.scenario-artifacts.outputs.exit_code != '0'
         run: exit 1

@@ -152,6 +152,7 @@ Workflow `.github/workflows/opencode.yml` запускает агента по �
 
 - не более `3` попыток на конкретный PR;
 - бюджет проверяется до вызова модели и хранится в истории запусков Actions (агент не может его редактировать);
+- идентификация допустимых запусков выполняется по неизменяемому `run-name` workflow (`event`, `target`, `cmd`, `trusted`);
 - учитываются `re-run`, `cancelled` и `timed_out` попытки;
 - считаются только доверенные команды в контексте этого PR (`issue_comment` на PR и `pull_request_review_comment`);
 - вызовы в обычных issue и независимое авторевью бюджет PR не расходуют;
@@ -168,9 +169,10 @@ Workflow `.github/workflows/opencode-review.yml` выполняет незави
 Workflow `.github/workflows/pr-browser-check.yml` выполняет независимую браузерную проверку:
 
 - запускается на точном `pull_request.head.sha`;
+- проверяет соответствие `git rev-parse HEAD` ожидаемому `head.sha` перед прогоном;
 - не использует `OPENCODE_API_KEY` и другие модельные секреты;
 - прогоняет существующие browser-тесты с реальным сервером (`test:focus`, `test:catalog`, `test:booking`);
-- всегда публикует артефакт с `head SHA`, логами и browser-скриншотами, в том числе при успешном прогоне.
+- всегда публикует артефакт с `head SHA`, логами, trace и скриншотами сценария бронирования, в том числе при успешном прогоне.
 
 Workflow `.github/workflows/opencode-triage.yml` выполняет автотриаж новых Issue (`issues.opened`) через скилл `triage`.
 
