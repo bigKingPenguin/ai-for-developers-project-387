@@ -254,7 +254,7 @@ jobs:
           exit_code=$?
           if [ "$exit_code" -eq 0 ] || [ "$exit_code" -eq 124 ] || [ "$exit_code" -eq 137 ]; then
             MODEL_STATE="yes"
-          elif [ "$exit_code" -eq 127 ]; then
+          elif [ "$exit_code" -eq 125 ] || [ "$exit_code" -eq 126 ] || [ "$exit_code" -eq 127 ]; then
             MODEL_STATE="no"
           fi
           echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
@@ -263,7 +263,7 @@ jobs:
             echo "result=ok" >> "$GITHUB_OUTPUT"
           elif [ "$exit_code" -eq 124 ] || [ "$exit_code" -eq 137 ]; then
             echo "result=timeout" >> "$GITHUB_OUTPUT"
-          elif [ "$exit_code" -eq 127 ]; then
+          elif [ "$exit_code" -eq 125 ] || [ "$exit_code" -eq 126 ] || [ "$exit_code" -eq 127 ]; then
             echo "result=infra" >> "$GITHUB_OUTPUT"
           else
             echo "result=agent_failed" >> "$GITHUB_OUTPUT"
