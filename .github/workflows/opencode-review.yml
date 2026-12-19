@@ -55,7 +55,17 @@ jobs:
           mkdir -p .opencode-review-input
           gh pr view "$PR_NUMBER" --json number,title,body,headRefName,baseRefName,author,commits,comments,reviews,statusCheckRollup > .opencode-review-input/pr-view.json
           gh pr diff "$PR_NUMBER" > .opencode-review-input/pr-diff.patch
+          set +e
           gh pr checks "$PR_NUMBER" --json bucket,name,state,workflow,event,startedAt,completedAt,link > .opencode-review-input/pr-checks.json
+          checks_exit=$?
+          set -e
+          if [ "$checks_exit" -ne 0 ] && [ "$checks_exit" -ne 1 ] && [ "$checks_exit" -ne 8 ]; then
+            echo "gh pr checks failed with unexpected exit code: $checks_exit"
+            exit "$checks_exit"
+          fi
+          if [ ! -s .opencode-review-input/pr-checks.json ]; then
+            echo "[]" > .opencode-review-input/pr-checks.json
+          fi
 
       - name: Review with OpenCode
         id: review-agent

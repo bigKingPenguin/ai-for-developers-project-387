@@ -189,7 +189,7 @@ Workflow `.github/workflows/opencode-triage.yml` выполняет автотр
 
 - в `opencode.json` запрещён `external_directory` с исключением для `~/.agents/skills/*`;
 - в CI через `OPENCODE_CONFIG_CONTENT` явно запрещён `question`, чтобы агент работал автономно без интерактивных подтверждений.
-- в авторевью дополнительно запрещены правки и shell-команды вне whitelist.
+- в авторевью агенту запрещены правки и shell; входные данные PR/CI подготавливаются отдельным шагом workflow.
 
 ## Команды разработки
 
