@@ -128,21 +128,33 @@ jobs:
 
             const currentRunId = Number(process.env.GITHUB_RUN_ID)
             const currentAttempt = Number(process.env.GITHUB_RUN_ATTEMPT || "1")
-            const expectedTarget = `target=pr:${prNumber}`
-            const allowedEvents = ["event=issue_comment", "event=pull_request_review_comment"]
 
-            const previousAttempts = runs
-              .filter((run) =>
-                Number(run.id) !== currentRunId &&
-                Number(run.id) < currentRunId &&
-                typeof run.name === "string" &&
-                run.name.includes(expectedTarget) &&
-                run.name.includes("|cmd=admitted|") &&
-                run.name.includes("|trusted=yes") &&
-                allowedEvents.some((event) => run.name.includes(event)))
+            const parseMetadata = (title) => {
+              if (typeof title !== "string" || !title.startsWith("opencode|")) return null
+              const result = {}
+              for (const chunk of title.split("|").slice(1)) {
+                const [key, ...rest] = chunk.split("=")
+                if (!key || rest.length === 0) continue
+                result[key] = rest.join("=")
+              }
+              return result
+            }
+
+            const matchingRuns = runs.filter((run) => {
+              const title = run.display_title ?? run.name ?? ""
+              const meta = parseMetadata(title)
+              if (!meta) return false
+              if (meta.target !== `pr:${prNumber}`) return false
+              if (meta.cmd !== "admitted") return false
+              if (meta.trusted !== "yes") return false
+              return meta.event === "issue_comment" || meta.event === "pull_request_review_comment"
+            })
+
+            const totalAttemptsFromRuns = matchingRuns
               .reduce((sum, run) => sum + Number(run.run_attempt || 1), 0)
-
-            const attemptsSpent = previousAttempts + currentAttempt
+            const currentRunFromApi = matchingRuns.find((run) => Number(run.id) === currentRunId)
+            const attemptsSpent = totalAttemptsFromRuns -
+              Number(currentRunFromApi?.run_attempt || 0) + currentAttempt
             const maxAttempts = 3
             core.setOutput("attempts_spent", String(attemptsSpent))
             core.setOutput("attempts_left", String(Math.max(0, maxAttempts - attemptsSpent)))
