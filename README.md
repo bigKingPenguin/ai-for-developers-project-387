@@ -127,7 +127,7 @@ Workflow `.github/workflows/opencode.yml` — интерактивная реа�
 - команды: `/oc …` и `/opencode …`;
 - запуск только для доверенного автора `bigKingPenguin`, комментарии ботов игнорируются;
 - PR из fork не запускают модель и не получают секреты;
-- фиксированные параметры: OpenCode CLI `2.5.1`, модель `opencode/deepseek-v4.1-flash`, флаги `--standalone --auto --archived`, `job timeout` `35m`, `CLI timeout` `900s`;
+- фиксированные параметры: OpenCode CLI `2.5.1`, модель `opencode/deepseek-v4.1-flash`, флаги `--standalone --auto --archived`, `job timeout` `65m`, `CLI timeout` `2700s` для обычного issue и `900s` для комментариев в PR (общий комментарий и комментарий к diff);
 - перед запуском готовится окружение через `mise` (`mise trust`, `mise install --locked`, `mise run deps`) и подключаются проектные скиллы из `.agents/skills`;
 - токены разделены: `GITHUB_TOKEN` — комментарии/Issues, `AGENT_GITHUB_TOKEN` — checkout, push и создание PR.
 

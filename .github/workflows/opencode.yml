@@ -25,7 +25,7 @@ jobs:
        contains(github.event.comment.body, ' /opencode') ||
        startsWith(github.event.comment.body, '/opencode'))
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 65
     permissions:
       contents: read
       actions: read
@@ -252,6 +252,7 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          AGENT_TIMEOUT: ${{ steps.context.outputs.is_pr == 'true' && '900s' || '2700s' }}
           NUMBER: ${{ steps.context.outputs.number }}
           VERIFIED_PR_NUMBER: ${{ steps.context.outputs.checked_pr_number }}
           COMMENT_BODY: ${{ github.event.comment.body }}
@@ -276,7 +277,7 @@ jobs:
             )
           fi
 
-          timeout -k 15s 900s mise exec -- opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash "
+          timeout -k 15s "$AGENT_TIMEOUT" mise exec -- opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash "
             You are the coding agent of $GITHUB_REPOSITORY started by GitHub Actions.
             A trusted human commented on issue or pull request #$NUMBER. The comment is your task.
             Read AGENTS.md first. Read the discussion with gh issue view $NUMBER --comments.
