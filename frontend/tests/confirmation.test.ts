@@ -41,9 +41,10 @@ async function openBooking() {
   formatLink()!.click()
   await vi.waitFor(() => button(date))
 }
-async function openForm() {
+async function openForm(purpose = '') {
   await openBooking()
   fill('topic', defaultTopic)
+  if (purpose) fill('purpose', purpose)
   await click(date)
   await click('11:00')
   expect(document.querySelector('[name=guestEmail]')).toBeNull()
@@ -58,8 +59,8 @@ function fill(name: string, value: string) {
   field(name).value = value
   field(name).dispatchEvent(new Event('input', { bubbles: true }))
 }
-async function review() {
-  await openForm()
+async function review(purpose = '') {
+  await openForm(purpose)
   fill('guestName', ' Анна ')
   fill('guestEmail', ' anna+work@example.org ')
 }
@@ -71,9 +72,10 @@ const messages: Record<string, Record<string, string>> = {
   },
   guestEmail: { required: 'Заполните поле', invalid_email: 'Введите один корректный email' },
   topic: {
-    required: 'Заполните поле', too_long: 'Введите не более 100 символов',
-    must_be_single_line: 'Введите тему в одну строку',
+    required: 'Заполните поле', invalid_type: 'Введите текст',
+    too_long: 'Введите не более 100 символов', must_be_single_line: 'Введите тему в одну строку',
   },
+  purpose: { invalid_type: 'Введите текст', too_long: 'Введите не более 250 символов' },
 }
 test.each(examples)('общий пример Go/Vue: $field, $input', async ({ field: name, input, value, code }) => {
   await openForm()
@@ -103,26 +105,27 @@ test.each(examples)('общий пример Go/Vue: $field, $input', async ({ f
     await vi.waitFor(() => expect(document.body.textContent).toContain('Встреча забронирована'))
   }
 })
-test.each(appointmentExamples)('общий пример Go/Vue: тема, $input', async ({ input, value, code }) => {
+test.each(appointmentExamples)('общий пример Go/Vue: $field, $input', async ({ field: name, input, value, code, absent }) => {
   await openBooking()
+  if (name === 'purpose') fill('topic', defaultTopic)
   await click(date)
   await click('11:00')
-  const multilinePaste = input.includes('\n')
+  const multilinePaste = name === 'topic' && input.includes('\n')
   if (multilinePaste) {
     const clipboardData = new DataTransfer()
     clipboardData.setData('text/plain', input)
     const event = new ClipboardEvent('paste', { clipboardData, cancelable: true })
-    field('topic').dispatchEvent(event)
+    field(name).dispatchEvent(event)
     expect(event.defaultPrevented).toBe(true)
     await nextTick()
   } else {
-    fill('topic', input)
+    fill(name, input)
   }
   if (code) {
     if (!multilinePaste) await click('Продолжить')
-    const el = field('topic')
+    const el = field(name)
     expect(el.value).toBe(multilinePaste ? '' : input)
-    expect(document.getElementById(el.getAttribute('aria-describedby')!)?.textContent).toBe(messages.topic[code])
+    expect(document.getElementById(el.getAttribute('aria-describedby')!)?.textContent).toBe(messages[name][code])
     expect(location.pathname).toBe('/book/m')
     expect(sdk.createAppointment).not.toHaveBeenCalled()
   } else {
@@ -130,11 +133,31 @@ test.each(appointmentExamples)('общий пример Go/Vue: тема, $input
     expect(location.pathname).toBe('/book/m/confirm')
     fill('guestName', contacts.guestName)
     fill('guestEmail', contacts.guestEmail)
-    sdk.createAppointment.mockResolvedValueOnce(success({ ...appointment, topic: value }, 201))
+    const response: Record<string, unknown> = { ...appointment, topic: defaultTopic }
+    if (!absent) response[name] = value
+    sdk.createAppointment.mockResolvedValueOnce(success(response, 201))
     await click(confirm)
-    expect(sdk.createAppointment).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ topic: value }) }))
+    const body = sdk.createAppointment.mock.calls[0][0].body
+    if (absent) expect(body).not.toHaveProperty(name)
+    else expect(body[name]).toBe(value)
     await vi.waitFor(() => expect(document.body.textContent).toContain('Встреча забронирована'))
   }
+})
+test('тема и цель расположены перед календарём, цель необязательна и многострочна', async () => {
+  await openBooking()
+  const topic = field('topic')
+  const purpose = field('purpose')
+  const calendar = document.querySelector('[data-slot=calendar-grid]')!
+  expect(purpose.tagName).toBe('TEXTAREA')
+  expect(purpose.getAttribute('aria-required')).toBeNull()
+  expect(topic.compareDocumentPosition(purpose) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(purpose.compareDocumentPosition(calendar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  fill('topic', defaultTopic)
+  await click(date)
+  await click('11:00')
+  await click('Продолжить')
+  expect(location.pathname).toBe('/book/m/confirm')
+  expect([...document.querySelectorAll('main p')].every(p => p.textContent!.trim().length > 0)).toBe(true)
 })
 afterEach(() => {
   app?.unmount()
@@ -150,8 +173,9 @@ test('подтверждение показывает название этап�
   expect(back?.getAttribute('href')).toBe('/book/m')
 })
 test('гость сверяет сведения, исправляет контакты и однократно подтверждает бронирование', async () => {
-  await review()
-  for (const value of [defaultTopic, '30 минут', '14 декабря, понедельник', '11:00–11:30', 'МСК']) {
+  const purpose = 'Подготовить план\nна встречу'
+  await review(` ${purpose} `)
+  for (const value of [defaultTopic, purpose, '30 минут', '14 декабря, понедельник', '11:00–11:30', 'МСК']) {
     expect(text()).toContain(value)
   }
   expect(text()).not.toContain(meetingType.title)
@@ -166,11 +190,12 @@ test('гость сверяет сведения, исправляет конт�
   expect(button('Подтверждаем бронирование…').disabled).toBe(true)
   expect(sdk.createAppointment).toHaveBeenCalledTimes(1)
   expect(sdk.createAppointment).toHaveBeenCalledWith(expect.objectContaining({
-    body: { meetingTypeId: 'm', date, start: '11:00', topic: defaultTopic, ...contacts, guestName: 'Анна П.' },
+    body: { meetingTypeId: 'm', date, start: '11:00', topic: defaultTopic, purpose, ...contacts, guestName: 'Анна П.' },
   }))
-  resolve(success({ ...appointment, guestName: 'Анна П.', meetingType: { ...meetingType, description: 'Сведения сервера' } }, 201))
+  resolve(success({ ...appointment, purpose, guestName: 'Анна П.', meetingType: { ...meetingType, description: 'Сведения сервера' } }, 201))
   await vi.waitFor(() => expect(document.body.textContent).toContain('Встреча забронирована'))
   expect(document.body.textContent).toContain(defaultTopic)
+  expect(document.body.textContent).toContain(purpose)
   expect(document.body.textContent).toContain('14 декабря, понедельник · 11:00–11:30 МСК')
   expect(document.body.textContent).not.toContain('Сведения сервера')
   expect(location.pathname).toBe('/book')
@@ -180,10 +205,11 @@ test('гость сверяет сведения, исправляет конт�
 
 const unknown = 'Возможно, встреча уже забронирована'
 test('после неизвестного результата явный выбор того же формата начинает новый сценарий', async () => {
-  await review()
+  await review('Цель при потере ответа')
   sdk.createAppointment.mockRejectedValueOnce(new Error('offline'))
   await click(confirm)
   await vi.waitFor(() => expect(text()).toContain(unknown))
+  expect(text()).toContain('Цель при потере ответа')
   document.querySelector<HTMLAnchorElement>('main a')!.click()
   await vi.waitFor(() => expect(formatLink()).not.toBeNull())
   formatLink()!.click()
@@ -192,6 +218,7 @@ test('после неизвестного результата явный выб
   expect(text()).not.toContain(unknown)
   expect(document.querySelector('[name=guestEmail]')).toBeNull()
   expect(field('topic').value).toBe('')
+  expect(field('purpose').value).toBe('')
   expect(sdk.getMeetingTypeAvailability).toHaveBeenCalledTimes(2)
   expect(sdk.createAppointment).toHaveBeenCalledTimes(1)
 })
@@ -249,13 +276,14 @@ test.each([
   expect(sdk.createAppointment).toHaveBeenCalledTimes(1)
 })
 test('422 темы возвращает к бронированию с сохранённым вводом и выбранным слотом', async () => {
-  await review()
+  await review('Сохранённая цель')
   sdk.createAppointment.mockResolvedValueOnce(failure(422, {
     code: 'validation_failed', fields: [{ field: 'topic', code: 'too_long' }],
   }))
   await click(confirm)
   await vi.waitFor(() => expect(location.pathname).toBe('/book/m'))
   expect(field('topic').value).toBe(defaultTopic)
+  expect(field('purpose').value).toBe('Сохранённая цель')
   expect(document.getElementById(field('topic').getAttribute('aria-describedby')!)?.textContent).toBe(messages.topic.too_long)
   expect(text()).toContain('11:00–11:30')
   expect(button('Продолжить')).toBeDefined()
@@ -264,8 +292,27 @@ test('422 темы возвращает к бронированию с сохр�
   await click('Продолжить')
   expect(field('guestEmail').value).toBe(contacts.guestEmail)
 })
+test('422 цели возвращает к бронированию с сохранённым вводом и выбранным слотом', async () => {
+  await review('Слишком длинная цель')
+  sdk.createAppointment.mockResolvedValueOnce(failure(422, {
+    code: 'validation_failed', fields: [{ field: 'purpose', code: 'too_long' }],
+  }))
+  await click(confirm)
+  await vi.waitFor(() => expect(location.pathname).toBe('/book/m'))
+  expect(field('topic').value).toBe(defaultTopic)
+  expect(field('purpose').value).toBe('Слишком длинная цель')
+  expect(document.getElementById(field('purpose').getAttribute('aria-describedby')!)?.textContent).toBe(messages.purpose.too_long)
+  expect(text()).toContain('11:00–11:30')
+  expect(button('Продолжить')).toBeDefined()
+  expect(sdk.getMeetingTypeAvailability).toHaveBeenCalledTimes(1)
+  fill('purpose', 'Исправленная цель')
+  await click('Продолжить')
+  expect(field('guestName').value).toBe(contacts.guestName)
+  expect(field('guestEmail').value).toBe(contacts.guestEmail)
+  expect(text()).toContain('Исправленная цель')
+})
 test.each(['та же дата', 'другая дата', 'пустое окно'])('409: %s после одного обновления', async mode => {
-  await review()
+  await review('Цель при конфликте')
   const replacement = { start: '12:00', end: '12:30' }
   const index = mode === 'та же дата' ? 0 : mode === 'другая дата' ? 1 : -1
   sdk.getMeetingTypeAvailability.mockResolvedValueOnce(success({
@@ -286,27 +333,31 @@ test.each(['та же дата', 'другая дата', 'пустое окно
     expect(button('12:00').getAttribute('aria-pressed')).toBe('false')
     await click('12:00')
     expect(field('topic').value).toBe(defaultTopic)
+    expect(field('purpose').value).toBe('Цель при конфликте')
     await click('Продолжить')
     expect(field('guestName').value).toBe(contacts.guestName)
     expect(field('guestEmail').value).toBe(contacts.guestEmail)
+    expect(text()).toContain('Цель при конфликте')
   }
   expect(sdk.createAppointment).toHaveBeenCalledTimes(1)
 })
-test('смена даты сохраняет введённые контакты и требует нового выбора времени', async () => {
-  await openForm()
+test('смена даты сохраняет введённые тему, цель и контакты и требует нового выбора времени', async () => {
+  await openForm('Начальная цель')
   fill('guestName', 'Ли')
   fill('guestEmail', 'a@example.org')
   await click('Изменить дату и время')
   expect(field('topic').value).toBe(defaultTopic)
+  expect(field('purpose').value).toBe('Начальная цель')
   await click(days[1].date)
   expect(text()).not.toContain('Продолжить')
   await click('11:00')
   await click('Продолжить')
   expect(field('guestName').value).toBe('Ли')
   expect(field('guestEmail').value).toBe('a@example.org')
+  expect(text()).toContain('Начальная цель')
 })
 test('если обновление после конфликта не удалось, повторяется только чтение', async () => {
-  await review()
+  await review('Цель после сбоя')
   sdk.getMeetingTypeAvailability.mockRejectedValueOnce(new Error('offline'))
   sdk.createAppointment.mockResolvedValueOnce(failure(409, { code: 'slot_unavailable' }))
   await click(confirm)
@@ -316,9 +367,11 @@ test('если обновление после конфликта не удал�
   await vi.waitFor(() => button('11:00'))
   expect(button('11:00').getAttribute('aria-pressed')).toBe('false')
   expect(field('topic').value).toBe(defaultTopic)
+  expect(field('purpose').value).toBe('Цель после сбоя')
   await click('11:00')
   await click('Продолжить')
   expect(field('guestName').value).toBe(contacts.guestName)
+  expect(text()).toContain('Цель после сбоя')
   expect(sdk.createAppointment).toHaveBeenCalledTimes(1)
   expect(sdk.getMeetingTypeAvailability).toHaveBeenCalledTimes(3)
 })
@@ -352,6 +405,9 @@ test.each([
   ['422 без полей', failure(422, { code: 'validation_failed', fields: [] })],
   ['422 с неизвестной парой', failure(422, { code: 'validation_failed', fields: [{ field: 'start', code: 'invalid_email' }] })],
   ['422 с неизвестной парой темы', failure(422, { code: 'validation_failed', fields: [{ field: 'topic', code: 'invalid_email' }] })],
+  ['422 с неизвестной парой цели', failure(422, { code: 'validation_failed', fields: [{ field: 'purpose', code: 'invalid_email' }] })],
+  ['422 с обязательной целью', failure(422, { code: 'validation_failed', fields: [{ field: 'purpose', code: 'required' }] })],
+  ['422 с однострочной целью', failure(422, { code: 'validation_failed', fields: [{ field: 'purpose', code: 'must_be_single_line' }] })],
 ])('%s: гость уточняет результат у владельца без второго POST', async (_, result) => {
   await review()
   if (result instanceof Error) sdk.createAppointment.mockRejectedValueOnce(result)
@@ -366,4 +422,28 @@ test.each([
   expect(document.querySelector('main [href="/manage"]')).toBeNull()
   expect(sdk.createAppointment).toHaveBeenCalledTimes(1)
   expect(sdk.getMeetingTypeAvailability).toHaveBeenCalledTimes(1)
+})
+test('422 цели invalid_type показывает сообщение у поля', async () => {
+  await review('Цель встречи')
+  sdk.createAppointment.mockResolvedValueOnce(failure(422, {
+    code: 'validation_failed', fields: [{ field: 'purpose', code: 'invalid_type' }],
+  }))
+  await click(confirm)
+  await vi.waitFor(() => expect(location.pathname).toBe('/book/m'))
+  expect(field('purpose').value).toBe('Цель встречи')
+  expect(document.getElementById(field('purpose').getAttribute('aria-describedby')!)?.textContent).toBe(messages.purpose.invalid_type)
+})
+test.each([
+  ['пустая цель', ''],
+  ['цель с краевыми пробелами', ' Цель встречи '],
+  ['цель null', null],
+  ['цель числом', 17],
+  ['другая цель', 'Другая цель'],
+])('ответ с целью (%s) не считается успехом', async (_, purpose) => {
+  await review('Цель встречи')
+  sdk.createAppointment.mockResolvedValueOnce(success({ ...appointment, purpose }, 201))
+  await click(confirm)
+  await vi.waitFor(() => expect(text()).toContain(unknown))
+  expect(text()).not.toContain('Встреча забронирована')
+  expect(sdk.createAppointment).toHaveBeenCalledTimes(1)
 })

@@ -86,6 +86,10 @@ test.each([
   ['тема с краевыми пробелами', success([{ ...appointment, topic: ` ${topic} ` }])],
   ['многострочная тема', success([{ ...appointment, topic: 'А\nБ' }])],
   ['слишком длинная тема', success([{ ...appointment, topic: 'я'.repeat(101) }])],
+  ['пустая цель', success([{ ...appointment, purpose: '' }])],
+  ['цель с краевыми пробелами', success([{ ...appointment, purpose: ` ${topic} ` }])],
+  ['цель null', success([{ ...appointment, purpose: null }])],
+  ['цель числом', success([{ ...appointment, purpose: 17 }])],
 ])('%s: ошибка предстоящих встреч, повтор только чтения, видны контакты и «Сейчас»', async (_, result) => {
   if (result instanceof Error) upcoming.mockRejectedValueOnce(result)
   else upcoming.mockResolvedValueOnce(result)
@@ -107,6 +111,31 @@ test.each([
   expect(list).toHaveBeenCalledTimes(1)
   expect(upcoming).toHaveBeenCalledTimes(2)
   expect(create).not.toHaveBeenCalled()
+})
+
+test('предстоящие встречи показывают тему и необязательную цель вместо формата', async () => {
+  const longPurpose = 'я'.repeat(300)
+  upcoming.mockResolvedValueOnce(success([
+    { ...appointment, id: 'with-purpose', purpose: 'Подробная цель' },
+    appointment,
+    { ...appointment, id: 'long-purpose', start: '11:00', end: '11:30', purpose: longPurpose },
+  ]))
+  await openUpcoming()
+  await vi.waitFor(() => expect(document.querySelectorAll('main li')).toHaveLength(3))
+  const [withPurpose, withoutPurpose, long] = [...document.querySelectorAll('main li')]
+  for (const card of [withPurpose, withoutPurpose, long]) {
+    for (const value of ['15 декабря, вторник', 'МСК (UTC+3)', '30 минут', topic, appointment.guestName, appointment.guestEmail]) {
+      expect(card.textContent).toContain(value)
+    }
+    expect(card.textContent).not.toContain(item.title)
+    expect(card.textContent).not.toContain(item.description)
+  }
+  expect(withPurpose.textContent).toContain('Подробная цель')
+  expect(withPurpose.querySelectorAll('p')).toHaveLength(3)
+  expect(withoutPurpose.querySelectorAll('p')).toHaveLength(2)
+  expect(withoutPurpose.textContent).not.toContain('Подробная цель')
+  expect(long.textContent).toContain(longPurpose)
+  expect(long.querySelectorAll('p')).toHaveLength(3)
 })
 
 test('после создания владелец видит успех; при ошибке списка повторяет лишь GET', async () => {

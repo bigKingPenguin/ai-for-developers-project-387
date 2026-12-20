@@ -26,7 +26,7 @@ const selectedDay = ref<AvailabilityDay>()
 const selectedSlot = ref<Slot>()
 const contacts = ref<Contacts>({ guestName: '', guestEmail: '' })
 const contactErrors = ref<ContactErrors>({})
-const details = ref<BookingDetails>({ topic: '' })
+const details = ref<BookingDetails>({ topic: '', purpose: '' })
 const detailErrors = ref<DetailErrors>({})
 const result = ref<SubmissionState>('idle')
 watch(result, value => emit('submission', value), { flush: 'sync' })
@@ -54,12 +54,15 @@ async function confirm() {
     const body: CreateAppointmentInput = {
       meetingTypeId: props.meetingType.id, date: selectedDay.value.date, start: selectedSlot.value.start,
       topic: details.value.topic, ...contacts.value,
+      ...(details.value.purpose ? { purpose: details.value.purpose } : {}),
     }
     const { response, data, error } = await createAppointment({ body, redirect: 'error' })
     if (response?.status === 201 && isJson(response) &&
       usableAppointment(data, body, selectedSlot.value, props.meetingType.durationMinutes)) {
-      toast.success('Встреча забронирована', { description: `${data.topic}\n${displayDate(data.date)} · ${data.start}–${data.end} МСК` })
-      details.value = { topic: '' }
+      toast.success('Встреча забронирована', {
+        description: `${data.topic}${data.purpose ? `\n${data.purpose}` : ''}\n${displayDate(data.date)} · ${data.start}–${data.end} МСК`,
+      })
+      details.value = { topic: '', purpose: '' }
       detailErrors.value = {}
       contacts.value = { guestName: '', guestEmail: '' }
       contactErrors.value = {}
@@ -85,6 +88,7 @@ async function confirm() {
         if (errors.guestEmail) contactErrors.value.guestEmail = errors.guestEmail
         detailErrors.value = {}
         if (errors.topic) detailErrors.value.topic = errors.topic
+        if (errors.purpose) detailErrors.value.purpose = errors.purpose
         if (recovery.step === 'booking') {
           reviewed.value = false
           emit('navigate', path, true)
@@ -114,7 +118,7 @@ function review() {
   const normalized = normalizeDetails(details.value)
   const validation = validateDetails(normalized)
   detailErrors.value = validation
-  if (validation.topic) return
+  if (validation.topic || validation.purpose) return
   details.value = normalized
   reviewed.value = true
   emit('navigate', `${path}/confirm`)
@@ -163,7 +167,7 @@ onMounted(load)
 <template>
   <section class="space-y-5">
     <Card class="gap-2 p-5 wrap-anywhere">
-      <MeetingTypeInfo :meeting-type="meetingType" :topic="confirming ? details.topic : undefined" />
+      <MeetingTypeInfo :meeting-type="meetingType" :topic="confirming ? details.topic : undefined" :purpose="confirming ? details.purpose : undefined" />
       <template v-if="confirming && selectedDay && selectedSlot">
         <MeetingInterval class="mt-2 border-t pt-4" :date="selectedDay.date" :interval="selectedSlot" />
         <GuestContactForm v-model="contacts" v-model:errors="contactErrors" :result="result"

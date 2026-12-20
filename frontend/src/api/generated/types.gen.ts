@@ -11,6 +11,10 @@ export type Appointment = {
     start: MoscowTime;
     end: MoscowTime;
     topic: string;
+    /**
+     * Preserved only when the guest provided a purpose.
+     */
+    purpose?: string;
     guestName: string;
     guestEmail: string;
 };
@@ -27,6 +31,9 @@ export type AppointmentFieldError = (FieldError & {
 }) | (FieldError & {
     field: 'topic';
     code: 'required' | 'invalid_type' | 'too_long' | 'must_be_single_line';
+}) | (FieldError & {
+    field: 'purpose';
+    code: 'invalid_type' | 'too_long';
 }) | (FieldError & {
     field: 'guestName';
     code: 'required' | 'invalid_type' | 'too_long' | 'must_be_single_line';
@@ -68,6 +75,10 @@ export type CreateAppointmentInput = {
      */
     topic: string;
     /**
+     * Trim leading and trailing Unicode whitespace, then require at most 250 Unicode code points. Preserve internal spaces and line breaks. Empty or whitespace-only purpose is omitted.
+     */
+    purpose?: string;
+    /**
      * Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points.
      */
     guestName: string;
@@ -82,8 +93,8 @@ export type DuplicateMeetingTypeBody = {
 };
 
 export type FieldError = {
-    field: 'title' | 'description' | 'durationMinutes' | 'meetingTypeId' | 'date' | 'start' | 'topic' | 'guestName' | 'guestEmail';
-    code: 'required' | 'invalid_type' | 'too_long' | 'must_be_single_line' | 'invalid_date' | 'non_working_day' | 'invalid_time' | 'invalid_start' | 'unsupported_duration' | 'invalid_email';
+    field: 'title' | 'description' | 'durationMinutes' | 'meetingTypeId' | 'date' | 'start' | 'topic' | 'purpose' | 'guestName' | 'guestEmail';
+    code: 'required' | 'invalid_type' | 'too_long' | 'must_be_single_line' | 'invalid_type' | 'too_long' | 'invalid_date' | 'non_working_day' | 'invalid_time' | 'invalid_start' | 'unsupported_duration' | 'invalid_email';
 };
 
 export type InternalErrorBody = {
@@ -158,6 +169,10 @@ export type UpcomingAppointment = {
     start: MoscowTime;
     end: MoscowTime;
     topic: string;
+    /**
+     * Preserved only when the guest provided a purpose.
+     */
+    purpose?: string;
     guestName: string;
     guestEmail: string;
     isCurrent: boolean;

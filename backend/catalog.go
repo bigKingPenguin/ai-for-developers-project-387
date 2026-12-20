@@ -66,6 +66,7 @@ func initializeCalendar(db *sql.DB) error {
 			id TEXT PRIMARY KEY NOT NULL CHECK (length(id) > 0),
 			meeting_type_id TEXT NOT NULL REFERENCES meeting_types(id),
 			topic TEXT NOT NULL,
+			purpose TEXT,
 			guest_name TEXT NOT NULL, guest_email TEXT NOT NULL,
 			starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL CHECK (ends_at > starts_at)
 		) STRICT`)
@@ -89,44 +90,56 @@ func initializeCalendar(db *sql.DB) error {
 	return tx.Commit()
 }
 
-func migrateAppointments(tx *sql.Tx) error {
+func appointmentColumns(tx *sql.Tx) (map[string]bool, error) {
 	rows, err := tx.Query(`PRAGMA table_info(appointments)`)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer func() { _ = rows.Close() }()
 	columns := map[string]bool{}
 	for rows.Next() {
 		var cid, notNull, pk int
 		var name, columnType string
 		var defaultValue sql.NullString
 		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &pk); err != nil {
-			_ = rows.Close()
-			return err
+			return nil, err
 		}
 		columns[name] = true
 	}
-	if err := rows.Close(); err != nil {
+	return columns, rows.Err()
+}
+
+func migrateAppointments(tx *sql.Tx) error {
+	columns, err := appointmentColumns(tx)
+	if err != nil {
 		return err
 	}
-	if err := rows.Err(); err != nil {
+	if !columns["topic"] {
+		purpose := "m.description"
+		if columns["purpose"] {
+			purpose = "a.purpose"
+		}
+		_, err = tx.Exec(`DROP TABLE IF EXISTS appointments_migrated;
+			CREATE TABLE appointments_migrated (
+				id TEXT PRIMARY KEY NOT NULL CHECK (length(id) > 0),
+				meeting_type_id TEXT NOT NULL REFERENCES meeting_types(id),
+				topic TEXT NOT NULL,
+				purpose TEXT,
+				guest_name TEXT NOT NULL, guest_email TEXT NOT NULL,
+				starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL CHECK (ends_at > starts_at)
+			) STRICT;
+			INSERT INTO appointments_migrated (id, meeting_type_id, topic, purpose, guest_name, guest_email, starts_at, ends_at)
+			SELECT a.id, a.meeting_type_id, COALESCE(m.title, ''), ` + purpose + `, a.guest_name, a.guest_email, a.starts_at, a.ends_at
+			FROM appointments a LEFT JOIN meeting_types m ON m.id = a.meeting_type_id;
+			DROP TABLE appointments;
+			ALTER TABLE appointments_migrated RENAME TO appointments`)
 		return err
 	}
-	if columns["topic"] {
-		return nil
+	if !columns["purpose"] {
+		_, err = tx.Exec(`ALTER TABLE appointments ADD COLUMN purpose TEXT;
+			UPDATE appointments
+			SET purpose = (SELECT description FROM meeting_types WHERE meeting_types.id = appointments.meeting_type_id)`)
 	}
-	_, err = tx.Exec(`DROP TABLE IF EXISTS appointments_migrated;
-		CREATE TABLE appointments_migrated (
-			id TEXT PRIMARY KEY NOT NULL CHECK (length(id) > 0),
-			meeting_type_id TEXT NOT NULL REFERENCES meeting_types(id),
-			topic TEXT NOT NULL,
-			guest_name TEXT NOT NULL, guest_email TEXT NOT NULL,
-			starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL CHECK (ends_at > starts_at)
-		) STRICT;
-		INSERT INTO appointments_migrated (id, meeting_type_id, topic, guest_name, guest_email, starts_at, ends_at)
-		SELECT a.id, a.meeting_type_id, COALESCE(m.title, ''), a.guest_name, a.guest_email, a.starts_at, a.ends_at
-		FROM appointments a LEFT JOIN meeting_types m ON m.id = a.meeting_type_id;
-		DROP TABLE appointments;
-		ALTER TABLE appointments_migrated RENAME TO appointments`)
 	return err
 }
 

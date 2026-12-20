@@ -1,14 +1,16 @@
 import type { Appointment, AppointmentFieldError, CreateAppointmentError, CreateAppointmentInput, Slot } from '../api/generated'
 import { contactMessage, type ContactErrors } from './guestContacts'
-import { detailMessage, usableTopic, type DetailErrors } from './appointmentDetails'
+import { detailMessage, usablePurpose, usableTopic, type DetailErrors } from './appointmentDetails'
 import { isCodeOnly, usableMeetingType } from '../meetingType'
 
 type AppointmentErrors = ContactErrors & DetailErrors
 
 export function usableAppointment(data: Appointment | undefined, body: CreateAppointmentInput, slot: Slot, duration: number): data is Appointment {
+  const purposeValid = data?.purpose === undefined || usablePurpose(data.purpose)
   return !!data && typeof data.id === 'string' && data.id.length > 0 && usableMeetingType(data.meetingType) &&
     data.meetingType.id === body.meetingTypeId && data.meetingType.durationMinutes === duration &&
     usableTopic(data.topic) && data.topic === body.topic &&
+    purposeValid && data.purpose === body.purpose &&
     data.date === body.date && data.start === body.start && data.end === slot.end &&
     data.guestName === body.guestName && data.guestEmail === body.guestEmail
 }
@@ -33,6 +35,10 @@ function validationRecovery(fields: AppointmentFieldError[]): Recovery | undefin
       const message = detailMessage('topic', code)
       if (!message) return
       errors.topic = message
+    } else if (field === 'purpose') {
+      const message = detailMessage('purpose', code)
+      if (!message) return
+      errors.purpose = message
     } else if (field === 'date') {
       if (!['invalid_date', 'non_working_day', 'required', 'invalid_type'].includes(code)) return
     } else if (field === 'start') {
@@ -43,7 +49,11 @@ function validationRecovery(fields: AppointmentFieldError[]): Recovery | undefin
   if (seen.has('date') || seen.has('start')) {
     return { step: 'time', message: 'Выберите доступную дату и время.', resetDate: seen.has('date'), errors }
   }
-  if (seen.has('topic')) return { step: 'booking', message: 'Исправьте тему встречи.', errors }
+  if (seen.has('topic') || seen.has('purpose')) {
+    const message = seen.has('topic') && seen.has('purpose') ? 'Исправьте тему и цель встречи.'
+      : seen.has('topic') ? 'Исправьте тему встречи.' : 'Исправьте цель встречи.'
+    return { step: 'booking', message, errors }
+  }
   return { step: 'contacts', message: 'Исправьте контакты.', errors }
 }
 

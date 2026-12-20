@@ -262,6 +262,9 @@ components:
           $ref: '#/components/schemas/MoscowTime'
         topic:
           type: string
+        purpose:
+          type: string
+          description: Preserved only when the guest provided a purpose.
         guestName:
           type: string
         guestEmail:
@@ -346,6 +349,22 @@ components:
             field:
               type: string
               enum:
+                - purpose
+            code:
+              type: string
+              enum:
+                - invalid_type
+                - too_long
+          allOf:
+            - $ref: '#/components/schemas/FieldError'
+        - type: object
+          required:
+            - field
+            - code
+          properties:
+            field:
+              type: string
+              enum:
                 - guestName
             code:
               type: string
@@ -419,6 +438,9 @@ components:
         topic:
           type: string
           description: Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points.
+        purpose:
+          type: string
+          description: Trim leading and trailing Unicode whitespace, then require at most 250 Unicode code points. Preserve internal spaces and line breaks. Empty or whitespace-only purpose is omitted.
         guestName:
           type: string
           description: Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points.
@@ -452,6 +474,7 @@ components:
             - date
             - start
             - topic
+            - purpose
             - guestName
             - guestEmail
         code:
@@ -461,6 +484,8 @@ components:
             - invalid_type
             - too_long
             - must_be_single_line
+            - invalid_type
+            - too_long
             - invalid_date
             - non_working_day
             - invalid_time
@@ -674,6 +699,9 @@ components:
           $ref: '#/components/schemas/MoscowTime'
         topic:
           type: string
+        purpose:
+          type: string
+          description: Preserved only when the guest provided a purpose.
         guestName:
           type: string
         guestEmail:

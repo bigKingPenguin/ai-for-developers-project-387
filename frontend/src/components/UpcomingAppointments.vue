@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { listUpcomingAppointments, type UpcomingAppointment } from '../api/generated'
 import { trimMeetingText, usableMeetingType } from '../meetingType'
-import { usableTopic } from '../lib/appointmentDetails'
+import { usablePurpose, usableTopic } from '../lib/appointmentDetails'
 import { useList } from '../lib/useList'
 import { calendarDateMillis, isWorkday, isWorkingSlot } from '../lib/calendarTime'
 import { validateContacts } from '../lib/guestContacts'
@@ -15,6 +15,7 @@ const { state, load } = useList<UpcomingAppointment>(listUpcomingAppointments, u
 
 function usableUpcoming(item: UpcomingAppointment | null) {
   if (!item || typeof item.id !== 'string' || !item.id || !usableMeetingType(item.meetingType) || !usableTopic(item.topic) ||
+    (item.purpose !== undefined && !usablePurpose(item.purpose)) ||
     typeof item.isCurrent !== 'boolean' || !isWorkday(calendarDateMillis(item.date))) return false
   if (typeof item.guestName !== 'string' || !trimMeetingText(item.guestName) || typeof item.guestEmail !== 'string') return false
   const errors = validateContacts(item)
@@ -38,7 +39,7 @@ function usableUpcoming(item: UpcomingAppointment | null) {
     <ol v-else class="space-y-3">
       <li v-for="appointment in state.items" :key="appointment.id">
         <Card class="gap-4 p-5">
-          <MeetingTypeInfo :meeting-type="appointment.meetingType" :topic="appointment.topic" />
+          <MeetingTypeInfo :meeting-type="appointment.meetingType" :topic="appointment.topic" :purpose="appointment.purpose" />
           <div class="space-y-2 border-t pt-4 text-sm">
             <MeetingInterval :date="appointment.date" :interval="appointment" :current="appointment.isCurrent" />
             <p class="flex items-start gap-2">

@@ -123,7 +123,10 @@ func TestAppointmentTextExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cases []struct{ Field, Input, Value, Code string }
+	var cases []struct {
+		Field, Input, Value, Code string
+		Absent                    bool
+	}
 	if err := json.Unmarshal(data, &cases); err != nil {
 		t.Fatal(err)
 	}
@@ -144,10 +147,26 @@ func TestAppointmentTextExamples(t *testing.T) {
 				wantAppointmentCount(t, db, 0)
 				return
 			}
-			if reply.status != 201 || reply.body[example.Field] != example.Value {
+			wantAppointmentCount(t, db, 1)
+			actual, present := reply.body[example.Field]
+			if example.Absent {
+				if reply.status != 201 || present {
+					t.Errorf("got %d %v, want 201 without %s", reply.status, reply.body, example.Field)
+				}
+			} else if reply.status != 201 || actual != example.Value {
 				t.Errorf("got %d %v, want 201 and %s=%q", reply.status, reply.body, example.Field, example.Value)
 			}
-			wantAppointmentCount(t, db, 1)
+			if example.Field == "purpose" {
+				var stored sql.NullString
+				if err := db.QueryRow(`SELECT purpose FROM appointments WHERE id = ?`, reply.body["id"]).Scan(&stored); err != nil {
+					t.Fatal(err)
+				}
+				wantValid := !example.Absent
+				wantValue := example.Value
+				if stored.Valid != wantValid || (wantValid && stored.String != wantValue) {
+					t.Errorf("stored purpose %v (valid=%t), want %q (valid=%t)", stored.String, stored.Valid, wantValue, wantValid)
+				}
+			}
 		})
 	}
 }
@@ -382,6 +401,8 @@ func TestAppointmentPostBody(t *testing.T) {
 		{"null", "null", "application/json", 400, "invalid_request", ""},
 		{"number instead of name", strings.Replace(valid, `" Анна "`, `17`, 1), "application/json", 422, "invalid_type", "guestName"},
 		{"number instead of topic", strings.Replace(valid, `" Обсуждение "`, `17`, 1), "application/json", 422, "invalid_type", "topic"},
+		{"null purpose", strings.TrimSuffix(valid, "}") + `,"purpose":null}`, "application/json", 422, "invalid_type", "purpose"},
+		{"number instead of purpose", strings.TrimSuffix(valid, "}") + `,"purpose":17}`, "application/json", 422, "invalid_type", "purpose"},
 		{"missing media type", valid, "", 415, "unsupported_media_type", ""},
 		{"unsupported media type", valid, "text/plain", 415, "unsupported_media_type", ""},
 	}
@@ -428,6 +449,53 @@ func TestAppointmentPostBody(t *testing.T) {
 				wantAppointmentCount(t, db, 0)
 			}
 		})
+	}
+}
+
+func TestAppointmentPurposeSurvivesRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "calendar.sqlite")
+	db, server := appointmentServer(t, path)
+	seedAppointmentTypes(t, db)
+	withPurpose := strings.TrimSuffix(appointmentBody("a", "2026-12-15", "10:00"), "}") + `,"purpose":" \u2003Цель встречи\u00a0 "}`
+	reply := book(t, server, withPurpose)
+	if reply.status != 201 || reply.body["purpose"] != "Цель встречи" {
+		t.Fatalf("appointment with purpose: %d %v", reply.status, reply.body)
+	}
+	withoutPurpose := book(t, server, appointmentBody("b", "2026-12-15", "11:00"))
+	if withoutPurpose.status != 201 {
+		t.Fatalf("appointment without purpose: %d %v", withoutPurpose.status, withoutPurpose.body)
+	}
+	if _, present := withoutPurpose.body["purpose"]; present {
+		t.Errorf("purpose should be absent from response: %v", withoutPurpose.body)
+	}
+	server.Close()
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, restarted := appointmentServer(t, path)
+	var storedPurpose sql.NullString
+	if err := reopened.QueryRow(`SELECT purpose FROM appointments WHERE id = ?`, reply.body["id"]).Scan(&storedPurpose); err != nil {
+		t.Fatal(err)
+	}
+	if !storedPurpose.Valid || storedPurpose.String != "Цель встречи" {
+		t.Fatalf("stored purpose %v (valid=%t)", storedPurpose.String, storedPurpose.Valid)
+	}
+	var missingPurpose sql.NullString
+	if err := reopened.QueryRow(`SELECT purpose FROM appointments WHERE id = ?`, withoutPurpose.body["id"]).Scan(&missingPurpose); err != nil {
+		t.Fatal(err)
+	}
+	if missingPurpose.Valid {
+		t.Fatalf("absent purpose stored as %q, want NULL", missingPurpose.String)
+	}
+	upcoming := readUpcoming(t, restarted)
+	if len(upcoming) != 2 {
+		t.Fatalf("upcoming after restart: %v", upcoming)
+	}
+	if upcoming[0]["id"] != reply.body["id"] || upcoming[0]["purpose"] != "Цель встречи" {
+		t.Errorf("restarted purpose: %v", upcoming[0])
+	}
+	if _, present := upcoming[1]["purpose"]; present {
+		t.Errorf("absent purpose returned after restart: %v", upcoming[1])
 	}
 }
 

@@ -59,7 +59,8 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
   page.setDefaultTimeout(5000)
   const title = 'Консультация'
   const description = 'Подготовка к собеседованию'
-  const topic = 'План занятий'
+  const topic = 'Подготовкаксобеседованиюипланированиевстречи'
+  const purpose = 'Разобратьсложныевопросыипотренироватьсявотеветах\nУточнитьследующиешагиисроки'
   const name = 'Тестовый гость'
   const email = 'guest@example.org'
 
@@ -114,7 +115,15 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
   await screenshot(`booking-${viewport.width}x${viewport.height}-02-calendar.png`)
   const timeUrl = page.url()
   await page.locator('[data-slot=calendar-grid]').waitFor()
-  await page.getByLabel('Тема', { exact: true }).fill(topic)
+  const topicInput = page.getByLabel('Тема', { exact: true })
+  const purposeInput = page.getByLabel('Цель', { exact: true })
+  const topicBox = (await topicInput.boundingBox())!
+  const purposeBox = (await purposeInput.boundingBox())!
+  const calendarBox = (await page.locator('[data-slot=calendar-grid]').boundingBox())!
+  assert.ok(topicBox.y < purposeBox.y && purposeBox.y + purposeBox.height <= calendarBox.y)
+  await topicInput.fill(topic)
+  await purposeInput.fill(purpose)
+  await checkScrollLayout(page)
   const day = page.locator('[data-slot=calendar-cell-trigger]:not([aria-disabled=true]):not([data-outside-view])').first()
   if (!await day.count()) await page.getByRole('button', { name: 'Следующий месяц' }).click()
   const date = displayDate((await day.getAttribute('data-value'))!)
@@ -132,15 +141,42 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
   await page.goBack()
   assert.equal(await page.getByLabel('Email', { exact: true }).count(), 0)
   assert.equal(await page.getByLabel('Тема', { exact: true }).inputValue(), topic)
+  assert.equal(await page.getByLabel('Цель', { exact: true }).inputValue(), purpose)
   await page.goForward()
   assert.equal(await page.getByLabel('Email', { exact: true }).inputValue(), email)
   assert.equal(await page.getByLabel('Имя', { exact: true }).inputValue(), name)
+  const confirmText = await page.locator('main').textContent()
   const summary = [topic, name, email]
   for (const text of [topic, `${date} · 10:00–11:00 МСК (UTC+3)`, '60 минут']) {
     await page.getByText(text, { exact: true }).waitFor()
   }
+  assert.ok(confirmText!.includes(purpose))
   assert.equal(await page.getByText(title, { exact: true }).count(), 0)
   assert.equal(await page.getByText(description, { exact: true }).count(), 0)
+
+  let conflict = true
+  await page.route('**/api/appointments', async route => {
+    if (route.request().method() === 'POST' && conflict) {
+      conflict = false
+      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'slot_unavailable' }) })
+      return
+    }
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Подтвердить бронирование' }).click()
+  await page.getByText('Это время больше недоступно. Выберите другой слот', { exact: true }).waitFor()
+  await page.waitForURL(timeUrl)
+  assert.equal(await page.getByLabel('Тема', { exact: true }).inputValue(), topic)
+  assert.equal(await page.getByLabel('Цель', { exact: true }).inputValue(), purpose)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+  await page.getByRole('button', { name: '10:00', exact: true }).click()
+  await page.getByRole('button', { name: 'Продолжить' }).click()
+  await page.waitForURL(`${timeUrl}/confirm`)
+  assert.equal(await page.getByLabel('Имя', { exact: true }).inputValue(), name)
+  assert.equal(await page.getByLabel('Email', { exact: true }).inputValue(), email)
+  assert.ok((await page.locator('main').textContent())!.includes(purpose))
+  await page.unroute('**/api/appointments')
+
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   await page.route('**/api/appointments', async route => {
@@ -151,7 +187,7 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
   await page.getByRole('button', { name: 'Подтвердить бронирование' }).click()
   await submitted
   const attemptedBack = page.waitForURL('**/book')
-  await page.evaluate(() => history.go(-2))
+  await page.evaluate(() => history.go(-3))
   await attemptedBack
   await page.waitForURL(`${timeUrl}/confirm`)
   assert.ok(await page.getByRole('button', { name: 'Подтверждаем бронирование…' }).isDisabled())
@@ -159,18 +195,23 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
   await page.getByText('Встреча забронирована', { exact: true }).waitFor()
   const notification = page.locator('[data-sonner-toast]').filter({ hasText: 'Встреча забронирована' })
   await notification.waitFor()
-  assert.ok((await notification.innerText()).includes(topic))
-  assert.ok((await notification.innerText()).includes(`${date} · 10:00–11:00 МСК`))
-  assert.ok(!(await notification.innerText()).includes(description))
+  const notificationText = await notification.textContent() ?? ''
+  assert.ok(notificationText.includes(topic))
+  assert.ok(notificationText.includes(purpose))
+  assert.ok(notificationText.includes(`${date} · 10:00–11:00 МСК`))
+  assert.ok(!notificationText.includes(description))
   await screenshot(`booking-${viewport.width}x${viewport.height}-04-success.png`)
   await page.waitForURL('**/book')
   await page.goBack()
   await page.locator('[data-slot=calendar-grid]').waitFor()
   assert.equal(await page.locator('input[name=guestEmail]').count(), 0)
   assert.equal(await page.locator('input[name=topic]').inputValue(), '')
+  assert.equal(await page.locator('textarea[name=purpose]').inputValue(), '')
   await page.goto(`${timeUrl}/confirm`)
   await page.waitForURL(timeUrl)
   await page.locator('[data-slot=calendar-grid]').waitFor()
+  assert.equal(await page.locator('input[name=topic]').inputValue(), '')
+  assert.equal(await page.locator('textarea[name=purpose]').inputValue(), '')
 
   await page.goto('/manage')
   await page.getByRole('link', { name: 'Предстоящие встречи' }).click()
@@ -178,8 +219,10 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
   for (const text of [...summary, '60 минут']) await appointment.getByText(text, { exact: true }).waitFor()
   await appointment.getByText(`${date} · 10:00–11:00 МСК (UTC+3)`, { exact: true }).waitFor()
   const appointmentText = await appointment.innerText()
+  assert.ok(appointmentText.includes(purpose))
   assert.ok(!appointmentText.includes(title))
   assert.ok(!appointmentText.includes(description))
+  await checkScrollLayout(page)
   assert.equal(await page.getByRole('button', { name: 'Создать формат' }).count(), 0)
   assert.equal(await appointment.getByText('Сейчас', { exact: true }).count(), 0)
   assert.equal(await headingTop(), top)
@@ -210,6 +253,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 
       const calendar = page.locator('[data-slot=calendar-grid]')
       await calendar.waitFor()
       await page.getByLabel('Тема', { exact: true }).fill('Проверка выбора')
+      await page.getByLabel('Цель', { exact: true }).fill('Проверка цели')
       assert.equal(await calendar.count(), 1)
       const heading = page.locator('[data-slot=calendar-heading]')
       assert.match(await heading.innerText(), /декабрь 2026/i)
@@ -251,6 +295,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 
       await page.getByRole('button', { name: 'Изменить дату и время' }).click()
       assert.equal(await day.getAttribute('data-selected'), 'true')
       assert.equal(await page.getByLabel('Тема', { exact: true }).inputValue(), 'Проверка выбора')
+      assert.equal(await page.getByLabel('Цель', { exact: true }).inputValue(), 'Проверка цели')
       if (viewport.width === 360) {
         await page.setViewportSize({ width: 360, height: 700 })
         await checkScrollLayout(page, true)

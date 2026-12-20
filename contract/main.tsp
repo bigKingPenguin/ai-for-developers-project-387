@@ -29,11 +29,12 @@ model MeetingTypeInput {
 
 alias CommonCode = "required" | "invalid_type";
 alias SingleLineCode = CommonCode | "too_long" | "must_be_single_line";
+alias PurposeCode = "invalid_type" | "too_long";
 alias DateCode = CommonCode | "invalid_date" | "non_working_day";
 alias StartCode = CommonCode | "invalid_time" | "invalid_start";
 
-alias FieldName = "title" | "description" | "durationMinutes" | "meetingTypeId" | "date" | "start" | "topic" | "guestName" | "guestEmail";
-alias FieldCode = SingleLineCode | DateCode | StartCode | "unsupported_duration" | "invalid_email";
+alias FieldName = "title" | "description" | "durationMinutes" | "meetingTypeId" | "date" | "start" | "topic" | "purpose" | "guestName" | "guestEmail";
+alias FieldCode = SingleLineCode | PurposeCode | DateCode | StartCode | "unsupported_duration" | "invalid_email";
 
 model FieldError {
   field: FieldName;
@@ -60,6 +61,7 @@ union AppointmentFieldError {
   FieldReason<"date", DateCode>,
   FieldReason<"start", StartCode>,
   FieldReason<"topic", SingleLineCode>,
+  FieldReason<"purpose", PurposeCode>,
   FieldReason<"guestName", SingleLineCode>,
   FieldReason<"guestEmail", CommonCode | "invalid_email">,
 }
@@ -138,6 +140,8 @@ model CreateAppointmentInput {
   start: MoscowTime;
   /** Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points. */
   topic: string;
+  /** Trim leading and trailing Unicode whitespace, then require at most 250 Unicode code points. Preserve internal spaces and line breaks. Empty or whitespace-only purpose is omitted. */
+  purpose?: string;
   /** Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points. */
   guestName: string;
   /** Trim leading and trailing Unicode whitespace, then require one syntactically valid email address. */
@@ -152,6 +156,8 @@ model Appointment {
   start: MoscowTime;
   end: MoscowTime;
   topic: string;
+  /** Preserved only when the guest provided a purpose. */
+  purpose?: string;
   guestName: string;
   guestEmail: string;
 }

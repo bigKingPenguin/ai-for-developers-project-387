@@ -87,6 +87,7 @@ const (
 	GuestEmail      FieldErrorField = "guestEmail"
 	GuestName       FieldErrorField = "guestName"
 	MeetingTypeId   FieldErrorField = "meetingTypeId"
+	Purpose         FieldErrorField = "purpose"
 	Start           FieldErrorField = "start"
 	Title           FieldErrorField = "title"
 	Topic           FieldErrorField = "topic"
@@ -106,6 +107,8 @@ func (e FieldErrorField) Valid() bool {
 	case GuestName:
 		return true
 	case MeetingTypeId:
+		return true
+	case Purpose:
 		return true
 	case Start:
 		return true
@@ -267,8 +270,11 @@ type Appointment struct {
 	GuestName   string             `json:"guestName"`
 	Id          string             `json:"id"`
 	MeetingType MeetingType        `json:"meetingType"`
-	Start       MoscowTime         `json:"start"`
-	Topic       string             `json:"topic"`
+
+	// Purpose Preserved only when the guest provided a purpose.
+	Purpose *string    `json:"purpose,omitempty"`
+	Start   MoscowTime `json:"start"`
+	Topic   string     `json:"topic"`
 }
 
 // AppointmentFieldError defines model for AppointmentFieldError.
@@ -293,9 +299,12 @@ type CreateAppointmentInput struct {
 	GuestEmail string `json:"guestEmail"`
 
 	// GuestName Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points.
-	GuestName     string     `json:"guestName"`
-	MeetingTypeId string     `json:"meetingTypeId"`
-	Start         MoscowTime `json:"start"`
+	GuestName     string `json:"guestName"`
+	MeetingTypeId string `json:"meetingTypeId"`
+
+	// Purpose Trim leading and trailing Unicode whitespace, then require at most 250 Unicode code points. Preserve internal spaces and line breaks. Empty or whitespace-only purpose is omitted.
+	Purpose *string    `json:"purpose,omitempty"`
+	Start   MoscowTime `json:"start"`
 
 	// Topic Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points.
 	Topic string `json:"topic"`
@@ -419,8 +428,11 @@ type UpcomingAppointment struct {
 	Id          string             `json:"id"`
 	IsCurrent   bool               `json:"isCurrent"`
 	MeetingType MeetingType        `json:"meetingType"`
-	Start       MoscowTime         `json:"start"`
-	Topic       string             `json:"topic"`
+
+	// Purpose Preserved only when the guest provided a purpose.
+	Purpose *string    `json:"purpose,omitempty"`
+	Start   MoscowTime `json:"start"`
+	Topic   string     `json:"topic"`
 }
 
 // ValidationFailureCode defines model for ValidationFailureCode.
@@ -1295,34 +1307,35 @@ func (sh *strictHandler) GetMeetingTypeAvailability(w http.ResponseWriter, r *ht
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"RnkyWwr7OVKdI7PZvwMA",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
