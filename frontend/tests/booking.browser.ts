@@ -7,6 +7,7 @@ import { startServer } from './testServer.ts'
 import { checkScrollLayout } from './scrollLayout.ts'
 import { displayDate } from '../src/lib/calendarTime.ts'
 import { parseDate } from '@internationalized/date'
+import { boxShape } from './skeletonGeometry.ts'
 
 async function checkValidationLayout(form: Locator, submit: Locator, fields: number) {
   await submit.scrollIntoViewIfNeeded()
@@ -402,7 +403,7 @@ test('блок выбора даты и времени показывает од
   assert.equal(created.status(), 201)
   const { id } = await created.json()
   await seedPage.close()
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 900 }, { width: 640, height: 800 }, { width: 360, height: 800 }]) {
     const page = await browser.newPage({ baseURL: server.address, viewport })
     let releaseCatalog!: () => void
     let releaseAvailability!: () => void
@@ -419,38 +420,32 @@ test('блок выбора даты и времени показывает од
     await page.goto(`/book/${id}`)
     const skeleton = page.locator('[data-slot=skeleton]')
     await skeleton.first().waitFor()
-    const measure = async () => skeleton.evaluateAll(nodes => nodes.map(el => {
-      const rect = el.getBoundingClientRect()
-      const style = getComputedStyle(el)
-      return { width: rect.width, height: rect.height, radius: style.borderRadius, className: el.className, animation: style.animationName }
-    }))
-    const loading = await measure()
-    assert.equal(loading.length, 1)
+    assert.equal(await skeleton.count(), 1)
+    const loadingShape = await boxShape(skeleton.first())
+    const loading = [{ ...loadingShape, className: await skeleton.first().getAttribute('class') }]
     assert.equal(await page.locator('[aria-busy=true] [role=status]').evaluate(el => el.classList.contains('sr-only')), true)
     assert.equal(await page.getByText('Загружаем форматы встреч…').count(), 0)
     assert.equal(await page.getByText('Загружаем доступное время…').count(), 0)
     assert.notEqual(loading[0].animation, 'none')
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    await checkScrollLayout(page)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     assert.equal(await skeleton.first().evaluate(el => getComputedStyle(el).animationName), 'none')
-    const reduced = await measure()
-    assert.equal(reduced[0].width, loading[0].width)
-    assert.equal(reduced[0].height, loading[0].height)
+    const reduced = await boxShape(skeleton.first())
+    assert.equal(reduced.width, loading[0].width)
+    assert.equal(reduced.height, loading[0].height)
     releaseCatalog()
     await page.getByLabel('Тема', { exact: true }).waitFor()
     await page.waitForFunction(() => document.querySelectorAll('[data-slot=skeleton]').length === 1 &&
       document.querySelector('[aria-busy=true] [role=status]')?.textContent?.includes('доступное время'))
-    const sequential = await measure()
-    assert.equal(sequential[0].className, loading[0].className)
-    assert.equal(sequential[0].height, loading[0].height)
+    const sequential = await boxShape(skeleton.first())
+    assert.equal(await skeleton.first().getAttribute('class'), loading[0].className)
+    assert.equal(sequential.height, loading[0].height)
     releaseAvailability()
     const card = page.locator('main [data-slot=card]').last()
     await page.getByRole('heading', { name: 'Выберите дату' }).waitFor()
     await card.waitFor()
-    const loaded = await card.evaluate(el => {
-      const rect = el.getBoundingClientRect()
-      return { width: rect.width, height: rect.height, radius: getComputedStyle(el).borderRadius }
-    })
+    const loaded = await boxShape(card)
     assert.equal(loaded.width, loading[0].width)
     assert.ok(Math.abs(loaded.height - loading[0].height) < 1)
     assert.equal(loaded.radius, loading[0].radius)
@@ -477,7 +472,7 @@ test('подтверждение показывает один скелетон 
     date: new Date(Date.UTC(2026, 11, 14 + i)).toISOString().slice(0, 10),
     slots: i === 0 ? [{ start: '11:00', end: '11:30' }] : [],
   }))
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 900 }, { width: 640, height: 800 }, { width: 360, height: 800 }]) {
     const page = await browser.newPage({ baseURL: server.address, viewport, timezoneId: 'Europe/Moscow' })
     await page.route('**/availability', route => route.fulfill({ json: { days } }))
     await page.goto(`/book/${meetingType.id}`)
@@ -490,10 +485,7 @@ test('подтверждение показывает один скелетон 
     await page.waitForURL(`**/book/${meetingType.id}/confirm`)
     const card = page.locator('main [data-slot=card]')
     await card.waitFor()
-    const loaded = await card.evaluate(el => {
-      const rect = el.getBoundingClientRect()
-      return { width: rect.width, height: rect.height, radius: getComputedStyle(el).borderRadius }
-    })
+    const loaded = await boxShape(card)
     let releaseCatalog!: () => void
     const catalogGate = new Promise<void>(resolve => { releaseCatalog = resolve })
     await page.route('**/api/meeting-types', async route => {
@@ -512,18 +504,15 @@ test('подтверждение показывает один скелетон 
     const skeleton = page.locator('[data-slot=skeleton]')
     await skeleton.first().waitFor()
     assert.equal(await skeleton.count(), 1)
-    const shape = await skeleton.evaluate(el => {
-      const rect = el.getBoundingClientRect()
-      const style = getComputedStyle(el)
-      return { width: rect.width, height: rect.height, radius: style.borderRadius, animation: style.animationName }
-    })
+    const shape = await boxShape(skeleton)
     assert.equal(shape.width, loaded.width)
-    assert.ok(Math.abs(shape.height - loaded.height) < 1, `${shape.height} vs ${loaded.height}`)
+    assert.ok(Math.abs(shape.height - loaded.height) < 1, `${viewport.width}: ${shape.height} vs ${loaded.height}`)
     assert.equal(shape.radius, loaded.radius)
     assert.notEqual(shape.animation, 'none')
     assert.equal(await page.locator('[aria-busy=true] [role=status]').evaluate(el => el.classList.contains('sr-only')), true)
     assert.equal(await page.getByText('Загружаем форматы встреч…').count(), 0)
     assert.equal(await page.getByText('Загружаем доступное время…').count(), 0)
+    await checkScrollLayout(page)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     assert.equal(await skeleton.evaluate(el => getComputedStyle(el).animationName), 'none')
     assert.equal(await skeleton.evaluate(el => el.getBoundingClientRect().height), shape.height)

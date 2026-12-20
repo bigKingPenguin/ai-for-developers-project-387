@@ -2,6 +2,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from '../src/App.vue'
+import MeetingAvailability from '../src/components/MeetingAvailability.vue'
 import examples from '../../contract/examples/guest-contacts.json'
 import appointmentExamples from '../../contract/examples/appointment-text.json'
 
@@ -163,6 +164,29 @@ afterEach(() => {
   app?.unmount()
   vi.resetAllMocks()
 })
+test('на подтверждении загрузка доступности показывает тот же скелетон карточки', async () => {
+  let resolveAvailability!: (value: unknown) => void
+  sdk.getMeetingTypeAvailability.mockReturnValueOnce(new Promise(done => { resolveAvailability = done }))
+  const container = document.createElement('div')
+  document.body.innerHTML = ''
+  document.body.appendChild(container)
+  const local = createApp(MeetingAvailability, { meetingType, confirming: true })
+  local.mount(container)
+  await vi.waitFor(() => expect(sdk.getMeetingTypeAvailability).toHaveBeenCalledTimes(1))
+  const skeletons = container.querySelectorAll('[data-slot=skeleton]')
+  expect(skeletons).toHaveLength(1)
+  expect(skeletons[0].className).toContain('confirmation-skeleton')
+  expect(skeletons[0].getAttribute('aria-hidden')).toBe('true')
+  const status = container.querySelector('[aria-busy=true] [role=status]')
+  expect(status?.textContent).toContain('Загружаются данные для подтверждения бронирования')
+  expect(status?.classList.contains('sr-only')).toBe(true)
+  expect(container.textContent).not.toContain('Загружаем доступное время…')
+  resolveAvailability(success({ days }))
+  await vi.waitFor(() => expect(container.querySelectorAll('[data-slot=skeleton]')).toHaveLength(0))
+  expect(container.querySelector('[aria-busy=true]')).toBeNull()
+  local.unmount()
+})
+
 test('подтверждение показывает один скелетон карточки при загрузке каталога', async () => {
   await review('Цель встречи')
   expect(location.pathname).toBe('/book/m/confirm')
@@ -177,7 +201,7 @@ test('подтверждение показывает один скелетон 
   const skeletons = () => [...document.querySelectorAll('main [data-slot=skeleton]')]
   const status = () => document.querySelector('main [aria-busy=true] [role=status]')
   expect(skeletons()).toHaveLength(1)
-  expect(skeletons()[0].className).toContain('h-[594px] md:h-[470px]')
+  expect(skeletons()[0].className).toContain('confirmation-skeleton')
   expect(status()?.textContent).toContain('Загружаются данные для подтверждения бронирования')
   expect(status()?.classList.contains('sr-only')).toBe(true)
   expect(skeletons()[0].getAttribute('aria-hidden')).toBe('true')

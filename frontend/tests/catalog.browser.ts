@@ -5,6 +5,7 @@ import { chromium } from 'playwright-core'
 import { seedCatalog } from './catalogFixture.ts'
 import { startServer } from './testServer.ts'
 import { checkScrollLayout } from './scrollLayout.ts'
+import { boxShape } from './skeletonGeometry.ts'
 
 test('перенаправление на пустой JSON-каталог показывает ошибку чтения', async (context) => {
   const server = await startServer()
@@ -101,7 +102,7 @@ test('каталог показывает пять скелетонов карт
   const browser = await chromium.launch()
   context.after(() => browser.close())
   const formats = [{ id: 'short', title: 'Встреча', description: 'Коротко', durationMinutes: 30 }]
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 640, height: 800 }, { width: 360, height: 800 }]) {
     const page = await browser.newPage({ baseURL: server.address, viewport })
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
@@ -117,16 +118,11 @@ test('каталог показывает пять скелетонов карт
     assert.equal(await page.locator('[aria-busy=true] [role=status]').evaluate(el => el.classList.contains('sr-only')), true)
     assert.equal(await page.getByText('Загружаем форматы встреч…').count(), 0)
     assert.equal(await skeleton.evaluateAll(nodes => nodes.every(el => el.getAttribute('aria-hidden') === 'true')), true)
-    const geometry = await skeleton.first().evaluate(el => {
-      const rect = el.getBoundingClientRect()
-      const style = getComputedStyle(el)
-      return {
-        x: rect.x, width: rect.width, height: rect.height, radius: style.borderRadius,
-        animation: style.animationName, background: style.backgroundColor,
-      }
-    })
+    const background = await skeleton.first().evaluate(el => getComputedStyle(el).backgroundColor)
+    const geometry = await boxShape(skeleton.first())
     assert.notEqual(geometry.animation, 'none')
-    assert.notEqual(geometry.background, 'rgba(0, 0, 0, 0)')
+    await checkScrollLayout(page)
+    assert.notEqual(background, 'rgba(0, 0, 0, 0)')
     const spacing = await skeleton.evaluateAll(nodes => nodes[1].getBoundingClientRect().top - nodes[0].getBoundingClientRect().bottom)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     assert.equal(await skeleton.first().evaluate(el => getComputedStyle(el).animationName), 'none')
@@ -137,10 +133,7 @@ test('каталог показывает пять скелетонов карт
     release()
     const card = page.locator('main li [data-slot=card]')
     await card.waitFor()
-    const loaded = await card.evaluate(el => {
-      const rect = el.getBoundingClientRect()
-      return { width: rect.width, height: rect.height, radius: getComputedStyle(el).borderRadius }
-    })
+    const loaded = await boxShape(card)
     assert.equal(loaded.width, geometry.width)
     assert.equal(loaded.height, geometry.height)
     assert.equal(loaded.radius, geometry.radius)
@@ -162,7 +155,7 @@ test('предстоящие встречи показывают пять ске
     date: '2026-12-22', start: '10:00', end: '10:30',
     guestName: 'Анна', guestEmail: 'anna@example.org', isCurrent: false,
   }))
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 900 }, { width: 640, height: 800 }, { width: 360, height: 800 }]) {
     const page = await browser.newPage({ baseURL: server.address, viewport })
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
@@ -178,12 +171,9 @@ test('предстоящие встречи показывают пять ске
     assert.equal(await page.locator('main [aria-busy=true]').count(), 1)
     assert.equal(await page.locator('[aria-busy=true] [role=status]').evaluate(el => el.classList.contains('sr-only')), true)
     assert.equal(await page.getByText('Загружаем предстоящие встречи…').count(), 0)
-    const geometry = await skeleton.first().evaluate(el => {
-      const rect = el.getBoundingClientRect()
-      const style = getComputedStyle(el)
-      return { width: rect.width, height: rect.height, radius: style.borderRadius, animation: style.animationName }
-    })
+    const geometry = await boxShape(skeleton.first())
     assert.notEqual(geometry.animation, 'none')
+    await checkScrollLayout(page, true)
     const spacing = await skeleton.evaluateAll(nodes => nodes[1].getBoundingClientRect().top - nodes[0].getBoundingClientRect().bottom)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     assert.equal(await skeleton.first().evaluate(el => getComputedStyle(el).animationName), 'none')
@@ -192,10 +182,7 @@ test('предстоящие встречи показывают пять ске
     release()
     const cards = page.locator('main li [data-slot=card]')
     await cards.first().waitFor()
-    const loaded = await cards.first().evaluate(el => {
-      const rect = el.getBoundingClientRect()
-      return { width: rect.width, height: rect.height, radius: getComputedStyle(el).borderRadius }
-    })
+    const loaded = await boxShape(cards.first())
     assert.equal(loaded.width, geometry.width)
     assert.ok(Math.abs(loaded.height - geometry.height) < 1, `${loaded.height} vs ${geometry.height}`)
     assert.equal(loaded.radius, geometry.radius)

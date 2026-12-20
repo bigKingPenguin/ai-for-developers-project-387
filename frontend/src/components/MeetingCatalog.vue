@@ -7,7 +7,7 @@ import MeetingAvailability from './MeetingAvailability.vue'
 import MeetingTypeInfo from './MeetingTypeInfo.vue'
 import LoadingState from './LoadingState.vue'
 import SkeletonList from './SkeletonList.vue'
-import SkeletonBlock from './SkeletonBlock.vue'
+import AvailabilitySkeleton from './AvailabilitySkeleton.vue'
 import ConfirmationSkeleton from './ConfirmationSkeleton.vue'
 import { listMeetingTypes, type MeetingType } from '../api/generated'
 import { usableMeetingType } from '../meetingType'
@@ -55,9 +55,7 @@ watch([() => props.id, state], () => {
         @completed="returnToCatalog()" @missing="returnToCatalog(true)" />
     </KeepAlive>
     <ConfirmationSkeleton v-if="state.status === 'loading' && id && confirming" />
-    <LoadingState v-else-if="state.status === 'loading' && id" status="Загружается доступное время">
-      <SkeletonBlock class="h-[557.28px] md:h-[436.28px]" />
-    </LoadingState>
+    <AvailabilitySkeleton v-else-if="state.status === 'loading' && id" />
     <LoadingState v-else-if="state.status === 'loading'" status="Загружаются форматы встреч">
       <SkeletonList />
     </LoadingState>

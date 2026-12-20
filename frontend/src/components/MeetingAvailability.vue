@@ -12,8 +12,7 @@ import GuestContactForm from './GuestContactForm.vue'
 import BookingDetailsForm from './BookingDetailsForm.vue'
 import MeetingTypeInfo from './MeetingTypeInfo.vue'
 import MeetingInterval from './MeetingInterval.vue'
-import LoadingState from './LoadingState.vue'
-import SkeletonBlock from './SkeletonBlock.vue'
+import AvailabilitySkeleton from './AvailabilitySkeleton.vue'
 import ConfirmationSkeleton from './ConfirmationSkeleton.vue'
 import { appointmentRecovery, usableAppointment } from '../lib/appointmentResult'
 import type { Contacts, ContactErrors } from '../lib/guestContacts'
@@ -182,39 +181,37 @@ onMounted(load)
       </Card>
       <template v-if="!confirming">
         <BookingDetailsForm v-model="details" v-model:errors="detailErrors" />
-        <LoadingState v-if="state.status === 'loading'" status="Загружается доступное время">
-          <SkeletonBlock class="h-[557.28px] md:h-[436.28px]" />
-        </LoadingState>
+        <AvailabilitySkeleton v-if="state.status === 'loading'" />
         <div v-else-if="state.status === 'error'" class="list-state">
           <p role="alert">Не удалось загрузить доступное время</p>
           <Button variant="outline" @click="load">Попробовать снова</Button>
         </div>
         <Card v-else class="grid gap-6 p-4 sm:p-6 md:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
-        <div class="min-w-0">
-          <h2 class="mb-5 text-lg font-semibold">Выберите дату</h2>
-          <Calendar v-if="active" locale="ru-RU" weekday-format="short" :week-starts-on="1" prevent-deselect
-            :default-placeholder="parseDate(selectedDay?.date ?? state.days[0].date)"
-            :min-value="parseDate(state.days[0].date)" :max-value="parseDate(state.days[state.days.length - 1].date)"
-            :is-date-disabled="date => state.status !== 'ready' || !state.days.some(day => day.date === date.toString() && day.slots.length)"
-            :model-value="selectedDay ? parseDate(selectedDay.date) : undefined" @update:model-value="date => chooseDate(date?.toString())" />
-        </div>
-        <div class="border-t pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6">
-          <div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
-            <h2 class="text-lg font-semibold">Доступное время</h2>
-            <span class="text-sm whitespace-nowrap text-muted-foreground">МСК (UTC+3)</span>
+          <div class="min-w-0">
+            <h2 class="mb-5 text-lg font-semibold">Выберите дату</h2>
+            <Calendar v-if="active" locale="ru-RU" weekday-format="short" :week-starts-on="1" prevent-deselect
+              :default-placeholder="parseDate(selectedDay?.date ?? state.days[0].date)"
+              :min-value="parseDate(state.days[0].date)" :max-value="parseDate(state.days[state.days.length - 1].date)"
+              :is-date-disabled="date => state.status !== 'ready' || !state.days.some(day => day.date === date.toString() && day.slots.length)"
+              :model-value="selectedDay ? parseDate(selectedDay.date) : undefined" @update:model-value="date => chooseDate(date?.toString())" />
           </div>
-          <p v-if="state.days.every(day => !day.slots.length)" role="status" class="text-muted-foreground">Нет свободного времени. Выберите другой формат встречи.</p>
-          <p v-else-if="!selectedDay" class="text-muted-foreground">Выберите дату, чтобы увидеть свободное время.</p>
-          <template v-else>
-            <p class="mb-3 text-sm text-muted-foreground">{{ displayDate(selectedDay.date) }}</p>
-            <div class="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2">
-              <Button v-for="slot in selectedDay.slots" :key="slot.start" :aria-pressed="selectedSlot?.start === slot.start"
-                class="not-aria-pressed:hover:border-primary not-aria-pressed:hover:bg-primary/15"
-                :variant="selectedSlot?.start === slot.start ? 'default' : 'outline'" @click="selectedSlot = slot">{{ slot.start }}</Button>
+          <div class="border-t pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+            <div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
+              <h2 class="text-lg font-semibold">Доступное время</h2>
+              <span class="text-sm whitespace-nowrap text-muted-foreground">МСК (UTC+3)</span>
             </div>
-          </template>
-        </div>
-      </Card>
+            <p v-if="state.days.every(day => !day.slots.length)" role="status" class="text-muted-foreground">Нет свободного времени. Выберите другой формат встречи.</p>
+            <p v-else-if="!selectedDay" class="text-muted-foreground">Выберите дату, чтобы увидеть свободное время.</p>
+            <template v-else>
+              <p class="mb-3 text-sm text-muted-foreground">{{ displayDate(selectedDay.date) }}</p>
+              <div class="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2">
+                <Button v-for="slot in selectedDay.slots" :key="slot.start" :aria-pressed="selectedSlot?.start === slot.start"
+                  class="not-aria-pressed:hover:border-primary not-aria-pressed:hover:bg-primary/15"
+                  :variant="selectedSlot?.start === slot.start ? 'default' : 'outline'" @click="selectedSlot = slot">{{ slot.start }}</Button>
+              </div>
+            </template>
+          </div>
+        </Card>
         <Card v-if="selectedDay && selectedSlot" class="items-start gap-3 p-5">
           <p role="status">{{ displayDate(selectedDay.date) }} · {{ selectedSlot.start }}–{{ selectedSlot.end }} МСК. Время ещё не забронировано.</p>
           <Button @click="review">Продолжить</Button>
