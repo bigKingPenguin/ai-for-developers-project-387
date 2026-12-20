@@ -135,7 +135,7 @@ Workflow `.github/workflows/opencode.yml` запускает агента по �
 - Node.js `24`
 - модель `opencode/deepseek-v4.1-flash`
 - флаги `--standalone --archived --auto`
-- интерактивный тайм-аут агента `900s`, общий `job timeout` — `20m`
+- интерактивный тайм-аут агента `900s`, общий `job timeout` — `35m`
 
 Разделение токенов:
 
