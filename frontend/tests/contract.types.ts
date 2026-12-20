@@ -5,7 +5,7 @@ declare function createType(body: CreateMeetingTypeData['body']): void
 declare function book(body: CreateAppointmentData['body']): void
 
 const type = { title: 'Встреча', description: 'Обсуждение', durationMinutes: 30 } as const
-const booking = { meetingTypeId: 'm', date: '2026-12-14', start: '10:00', guestName: 'Аня', guestEmail: 'a@example.org' }
+const booking = { meetingTypeId: 'm', date: '2026-12-14', start: '10:00', topic: 'Встреча', guestName: 'Аня', guestEmail: 'a@example.org' }
 createType(type)
 book(booking)
 // @ts-expect-error The server assigns the meeting type ID.

@@ -32,7 +32,7 @@ alias SingleLineCode = CommonCode | "too_long" | "must_be_single_line";
 alias DateCode = CommonCode | "invalid_date" | "non_working_day";
 alias StartCode = CommonCode | "invalid_time" | "invalid_start";
 
-alias FieldName = "title" | "description" | "durationMinutes" | "meetingTypeId" | "date" | "start" | "guestName" | "guestEmail";
+alias FieldName = "title" | "description" | "durationMinutes" | "meetingTypeId" | "date" | "start" | "topic" | "guestName" | "guestEmail";
 alias FieldCode = SingleLineCode | DateCode | StartCode | "unsupported_duration" | "invalid_email";
 
 model FieldError {
@@ -59,6 +59,7 @@ union AppointmentFieldError {
   FieldReason<"meetingTypeId", CommonCode>,
   FieldReason<"date", DateCode>,
   FieldReason<"start", StartCode>,
+  FieldReason<"topic", SingleLineCode>,
   FieldReason<"guestName", SingleLineCode>,
   FieldReason<"guestEmail", CommonCode | "invalid_email">,
 }
@@ -136,6 +137,8 @@ model CreateAppointmentInput {
   @extension("x-go-type", "string") date: plainDate;
   start: MoscowTime;
   /** Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points. */
+  topic: string;
+  /** Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points. */
   guestName: string;
   /** Trim leading and trailing Unicode whitespace, then require one syntactically valid email address. */
   guestEmail: string;
@@ -148,6 +151,7 @@ model Appointment {
   date: plainDate;
   start: MoscowTime;
   end: MoscowTime;
+  topic: string;
   guestName: string;
   guestEmail: string;
 }

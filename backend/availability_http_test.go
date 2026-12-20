@@ -36,8 +36,8 @@ func TestAvailabilityReadsSharedCalendar(t *testing.T) {
 	bookHour := func(day, utcHour int) {
 		t.Helper()
 		start := time.Date(2026, 12, day, utcHour, 0, 0, 0, time.UTC)
-		_, err := db.Exec(`INSERT INTO appointments (id, meeting_type_id, guest_name, guest_email, starts_at, ends_at)
-			VALUES (?, 'hour', 'Тест', 'guest@example.org', ?, ?)`, fmt.Sprint(count), start.Unix(), start.Add(time.Hour).Unix())
+		_, err := db.Exec(`INSERT INTO appointments (id, meeting_type_id, topic, guest_name, guest_email, starts_at, ends_at)
+			VALUES (?, 'hour', 'Обсуждение', 'Тест', 'guest@example.org', ?, ?)`, fmt.Sprint(count), start.Unix(), start.Add(time.Hour).Unix())
 		if err != nil {
 			t.Fatal(err)
 		}
