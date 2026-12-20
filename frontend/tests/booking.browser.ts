@@ -200,6 +200,8 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
   assert.ok(notificationText.includes(purpose))
   assert.ok(notificationText.includes(`${date} · 10:00–11:00 МСК`))
   assert.ok(!notificationText.includes(description))
+  const notificationDescription = await notification.locator('[data-description]').innerText()
+  assert.ok(notificationDescription.includes(`${topic}\n${purpose}\n${date} · 10:00–11:00 МСК`))
   await screenshot(`booking-${viewport.width}x${viewport.height}-04-success.png`)
   await page.waitForURL('**/book')
   await page.goBack()
