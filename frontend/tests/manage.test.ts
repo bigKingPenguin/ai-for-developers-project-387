@@ -60,12 +60,35 @@ test('при открытии предстоящих встреч загрузк
   let resolve!: (value: unknown) => void
   upcoming.mockReturnValue(new Promise(done => { resolve = done }))
   await openUpcoming()
-  await vi.waitFor(() => expect(text()).toContain('Загружаем предстоящие встречи…'))
+  await vi.waitFor(() => expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(5))
+  expect(text()).not.toContain('Загружаем предстоящие встречи…')
   expect(text()).not.toContain('Предстоящих встреч нет')
+  const status = document.querySelector('main [aria-busy=true] [role=status]')!
+  expect(status.textContent).toContain('Загружаются предстоящие встречи')
+  expect(status.classList.contains('sr-only')).toBe(true)
+  expect([...document.querySelectorAll('main [data-slot=skeleton]')].every(el => el.getAttribute('aria-hidden') === 'true')).toBe(true)
+  expect(document.querySelector('main .list-state')).toBeNull()
   resolve(success([]))
   await vi.waitFor(() => expect(text()).toContain('Предстоящих встреч нет'))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
+  expect(document.querySelector('main [aria-busy=true]')).toBeNull()
   expect(list).toHaveBeenCalledTimes(1)
   expect(upcoming).toHaveBeenCalledTimes(1)
+})
+
+test('после ошибки предстоящих встреч повтор показывает пять скелетонов', async () => {
+  upcoming.mockRejectedValueOnce(new Error('offline'))
+  let resolve!: (value: unknown) => void
+  upcoming.mockReturnValueOnce(new Promise(done => { resolve = done }))
+  await openUpcoming()
+  await vi.waitFor(() => expect(text()).toContain('Не удалось загрузить предстоящие встречи'))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
+  button('Попробовать снова').click()
+  await vi.waitFor(() => expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(5))
+  expect(text()).not.toContain('Загружаем предстоящие встречи…')
+  resolve(success([]))
+  await vi.waitFor(() => expect(text()).toContain('Предстоящих встреч нет'))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
 })
 
 test.each([
@@ -143,7 +166,8 @@ test('после создания владелец видит успех; при
   let resolve!: (value: unknown) => void
   create.mockReturnValueOnce(new Promise(done => { resolve = done }))
   openManage()
-  expect(text()).toContain('Загружаем форматы встреч…')
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(5)
+  expect(text()).not.toContain('Загружаем форматы встреч…')
   await vi.waitFor(() => expect(text()).toContain('Вы ещё не создали ни одного формата встречи'))
   await openForm()
   expect(input('title').value).toBe('')
@@ -168,6 +192,24 @@ test('после создания владелец видит успех; при
   expect(list).toHaveBeenCalledTimes(3)
   await openForm()
   expect([input('title').value, input('description').value, duration().textContent.trim()]).toEqual(['', '', '30 минут'])
+})
+
+test('после создания формата повторная загрузка списка показывает пять скелетонов', async () => {
+  let resolveList!: (value: unknown) => void
+  list.mockResolvedValueOnce(success([])).mockReturnValueOnce(new Promise(done => { resolveList = done }))
+  create.mockResolvedValueOnce(success(item, 201))
+  openManage()
+  await vi.waitFor(() => expect(text()).toContain('Вы ещё не создали ни одного формата встречи'))
+  await openForm()
+  enter('title', item.title)
+  enter('description', item.description)
+  submit()
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(5)
+  expect(text()).not.toContain('Загружаем форматы встреч…')
+  resolveList(success([item]))
+  await vi.waitFor(() => expect(text()).toContain(item.description))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
 })
 
 test.each(examples)('$name: форма и API используют общие примеры текста', async e => {

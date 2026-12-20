@@ -5,6 +5,10 @@ import { Button } from './ui/button'
 import { Card } from './ui/card'
 import MeetingAvailability from './MeetingAvailability.vue'
 import MeetingTypeInfo from './MeetingTypeInfo.vue'
+import LoadingState from './LoadingState.vue'
+import SkeletonList from './SkeletonList.vue'
+import AvailabilitySkeleton from './AvailabilitySkeleton.vue'
+import ConfirmationSkeleton from './ConfirmationSkeleton.vue'
 import { listMeetingTypes, type MeetingType } from '../api/generated'
 import { usableMeetingType } from '../meetingType'
 import { useList } from '../lib/useList'
@@ -50,7 +54,11 @@ watch([() => props.id, state], () => {
         @navigate="(path, replace) => emit('navigate', path, replace)" @submission="emit('submission', $event)"
         @completed="returnToCatalog()" @missing="returnToCatalog(true)" />
     </KeepAlive>
-    <p v-if="state.status === 'loading'" class="list-state text-muted-foreground" role="status">Загружаем форматы встреч…</p>
+    <ConfirmationSkeleton v-if="state.status === 'loading' && id && confirming" />
+    <AvailabilitySkeleton v-else-if="state.status === 'loading' && id" />
+    <LoadingState v-else-if="state.status === 'loading'" status="Загружаются форматы встреч">
+      <SkeletonList />
+    </LoadingState>
     <div v-else-if="state.status === 'error'" class="list-state">
       <p role="alert">Не удалось загрузить форматы встреч</p>
       <Button class="mt-3" variant="outline" @click="load">Попробовать снова</Button>

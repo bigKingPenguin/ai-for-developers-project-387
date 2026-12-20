@@ -7,6 +7,7 @@ import { startServer } from './testServer.ts'
 import { checkScrollLayout } from './scrollLayout.ts'
 import { displayDate } from '../src/lib/calendarTime.ts'
 import { parseDate } from '@internationalized/date'
+import { boxShape } from './skeletonGeometry.ts'
 
 async function checkValidationLayout(form: Locator, submit: Locator, fields: number) {
   await submit.scrollIntoViewIfNeeded()
@@ -384,4 +385,251 @@ test('изменение темы и цели после возврата чер
   await page.getByText('Встреча забронирована', { exact: true }).waitFor()
   assert.equal(body?.topic, 'Новая тема')
   assert.equal('purpose' in body!, false)
+})
+
+test('блок выбора даты и времени показывает один адаптивный скелетон без пульсации при reduced motion', async (context) => {
+  const server = await startServer()
+  context.after(server.close)
+  const browser = await chromium.launch()
+  context.after(() => browser.close())
+  const days = Array.from({ length: 14 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 11, 14 + i)).toISOString().slice(0, 10),
+    slots: i === 0 ? [{ start: '11:00', end: '11:30' }] : [],
+  }))
+  const seedPage = await browser.newPage({ baseURL: server.address })
+  const created = await seedPage.request.post('/api/meeting-types', {
+    data: { title: 'Консультация', description: 'Пробный формат', durationMinutes: 30 },
+  })
+  assert.equal(created.status(), 201)
+  const { id } = await created.json()
+  await seedPage.close()
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 900 }, { width: 640, height: 800 }, { width: 639, height: 800 }, { width: 360, height: 800 }]) {
+    const page = await browser.newPage({ baseURL: server.address, viewport })
+    let releaseCatalog!: () => void
+    let releaseAvailability!: () => void
+    const catalogGate = new Promise<void>(resolve => { releaseCatalog = resolve })
+    const availabilityGate = new Promise<void>(resolve => { releaseAvailability = resolve })
+    await page.route('**/api/meeting-types', async route => {
+      await catalogGate
+      await route.continue()
+    })
+    await page.route('**/availability', async route => {
+      await availabilityGate
+      await route.fulfill({ json: { days } })
+    })
+    await page.goto(`/book/${id}`)
+    const skeleton = page.locator('[data-slot=skeleton]')
+    await skeleton.first().waitFor()
+    assert.equal(await skeleton.count(), 1)
+    const loadingShape = await boxShape(skeleton.first())
+    const loading = [{ ...loadingShape, className: await skeleton.first().getAttribute('class') }]
+    assert.equal(await page.locator('[aria-busy=true] [role=status]').evaluate(el => el.classList.contains('sr-only')), true)
+    assert.equal(await page.getByText('Загружаем форматы встреч…').count(), 0)
+    assert.equal(await page.getByText('Загружаем доступное время…').count(), 0)
+    assert.notEqual(loading[0].animation, 'none')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    await checkScrollLayout(page)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    assert.equal(await skeleton.first().evaluate(el => getComputedStyle(el).animationName), 'none')
+    const reduced = await boxShape(skeleton.first())
+    assert.equal(reduced.width, loading[0].width)
+    assert.equal(reduced.height, loading[0].height)
+    releaseCatalog()
+    await page.getByLabel('Тема', { exact: true }).waitFor()
+    await page.waitForFunction(() => document.querySelectorAll('[data-slot=skeleton]').length === 1 &&
+      document.querySelector('[aria-busy=true] [role=status]')?.textContent?.includes('доступное время'))
+    const sequential = await boxShape(skeleton.first())
+    assert.equal(await skeleton.first().getAttribute('class'), loading[0].className)
+    assert.equal(sequential.height, loading[0].height)
+    releaseAvailability()
+    const card = page.locator('main [data-slot=card]').last()
+    await page.getByRole('heading', { name: 'Выберите дату' }).waitFor()
+    await card.waitFor()
+    const loaded = await boxShape(card)
+    assert.equal(loaded.width, loading[0].width)
+    assert.ok(Math.abs(loaded.height - loading[0].height) < 1)
+    assert.equal(loaded.radius, loading[0].radius)
+    assert.equal(await page.locator('[data-slot=skeleton]').count(), 0)
+    assert.equal(await page.locator('[aria-busy=true]').count(), 0)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    await page.close()
+  }
+})
+
+test('скелетон блока выбора даты и времени совпадает с карточкой на промежуточных ширинах', async (context) => {
+  const server = await startServer()
+  context.after(server.close)
+  const browser = await chromium.launch()
+  context.after(() => browser.close())
+  const seedPage = await browser.newPage({ baseURL: server.address })
+  const created = await seedPage.request.post('/api/meeting-types', {
+    data: { title: 'Консультация', description: 'Пробный формат', durationMinutes: 30 },
+  })
+  assert.equal(created.status(), 201)
+  const { id } = await created.json()
+  await seedPage.close()
+  const days = Array.from({ length: 14 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 11, 14 + i)).toISOString().slice(0, 10),
+    slots: i === 0 ? [{ start: '11:00', end: '11:30' }] : [],
+  }))
+  const widths = [320, 360, 381, 382, 390, 459, 460, 600, 639, 640, 767, 768, 799, 800, 1440]
+  const loaded = await browser.newPage({ baseURL: server.address, viewport: { width: 1440, height: 900 } })
+  await loaded.route('**/availability', route => route.fulfill({ json: { days } }))
+  await loaded.goto(`/book/${id}`)
+  const loadedCard = loaded.locator('main [data-slot=card]').last()
+  await loaded.getByRole('heading', { name: 'Выберите дату' }).waitFor()
+  await loadedCard.waitFor()
+  const loadedShapes = new Map<number, Awaited<ReturnType<typeof boxShape>>>()
+  for (const width of widths) {
+    await loaded.setViewportSize({ width, height: 900 })
+    loadedShapes.set(width, await boxShape(loadedCard))
+  }
+  await loaded.close()
+
+  const loading = await browser.newPage({ baseURL: server.address, viewport: { width: 1440, height: 900 } })
+  await loading.route('**/availability', () => new Promise(() => {}))
+  await loading.goto(`/book/${id}`)
+  const skeleton = loading.locator('[data-slot=skeleton]')
+  await skeleton.first().waitFor()
+  for (const width of widths) {
+    await loading.setViewportSize({ width, height: 900 })
+    const shape = await boxShape(skeleton.first())
+    const loadedShape = loadedShapes.get(width)!
+    assert.equal(shape.width, loadedShape.width)
+    assert.ok(Math.abs(shape.height - loadedShape.height) < 1, `${width}px: ${shape.height} vs ${loadedShape.height}`)
+    assert.equal(shape.radius, loadedShape.radius)
+  }
+})
+
+test('скелетон подтверждения совпадает с карточкой на промежуточных ширинах', async (context) => {
+  const server = await startServer()
+  context.after(server.close)
+  const browser = await chromium.launch()
+  context.after(() => browser.close())
+  const seedPage = await browser.newPage({ baseURL: server.address })
+  const created = await seedPage.request.post('/api/meeting-types', {
+    data: { title: 'Консультация', description: 'Подготовка', durationMinutes: 30 },
+  })
+  assert.equal(created.status(), 201)
+  const meetingType = await created.json()
+  await seedPage.close()
+  const days = Array.from({ length: 14 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 11, 14 + i)).toISOString().slice(0, 10),
+    slots: i === 0 ? [{ start: '11:00', end: '11:30' }] : [],
+  }))
+  const widths = [320, 322, 323, 359, 360, 369, 370, 389, 390, 466, 467, 517, 518, 547, 548, 600, 639, 640, 774, 775, 799, 800, 1440]
+  const page = await browser.newPage({ baseURL: server.address, viewport: { width: 1440, height: 900 }, timezoneId: 'Europe/Moscow' })
+  await page.route('**/availability', route => route.fulfill({ json: { days } }))
+  await page.goto(`/book/${meetingType.id}`)
+  await page.locator('[data-slot=calendar-grid]').waitFor()
+  await page.getByLabel('Тема', { exact: true }).fill('Тема встречи')
+  await page.getByLabel('Цель', { exact: true }).fill('Цель встречи')
+  await page.locator(`[data-slot=calendar-grid] [data-value="${days[0].date}"]`).click()
+  await page.getByRole('button', { name: '11:00', exact: true }).click()
+  await page.getByRole('button', { name: 'Продолжить' }).click()
+  await page.waitForURL(`**/book/${meetingType.id}/confirm`)
+  const card = page.locator('main [data-slot=card]')
+  await card.waitFor()
+  const loadedShapes = new Map<number, Awaited<ReturnType<typeof boxShape>>>()
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 })
+    loadedShapes.set(width, await boxShape(card))
+  }
+  let releaseCatalog!: () => void
+  const catalogGate = new Promise<void>(resolve => { releaseCatalog = resolve })
+  await page.route('**/api/meeting-types', async route => {
+    await catalogGate
+    await route.fulfill({ json: [meetingType] })
+  })
+  await page.getByRole('link', { name: 'Бронирование', exact: true }).click()
+  await page.waitForURL('**/book')
+  await page.locator('[data-slot=skeleton]').first().waitFor()
+  await page.evaluate(id => {
+    history.pushState({ position: 99 }, '', `/book/${id}/confirm`)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, meetingType.id)
+  await page.waitForURL(`**/book/${meetingType.id}/confirm`)
+  const skeleton = page.locator('[data-slot=skeleton]')
+  await skeleton.first().waitFor()
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 })
+    const shape = await boxShape(skeleton)
+    const loadedShape = loadedShapes.get(width)!
+    assert.equal(shape.width, loadedShape.width)
+    assert.ok(Math.abs(shape.height - loadedShape.height) < 1, `${width}px: ${shape.height} vs ${loadedShape.height}`)
+    assert.equal(shape.radius, loadedShape.radius)
+  }
+  releaseCatalog()
+})
+
+test('подтверждение показывает один скелетон карточки, совпадающий с формой по размеру и доступности', async (context) => {
+  const server = await startServer()
+  context.after(server.close)
+  const browser = await chromium.launch()
+  context.after(() => browser.close())
+  const seedPage = await browser.newPage({ baseURL: server.address })
+  const created = await seedPage.request.post('/api/meeting-types', {
+    data: { title: 'Консультация', description: 'Пробный формат', durationMinutes: 30 },
+  })
+  assert.equal(created.status(), 201)
+  const meetingType = await created.json()
+  await seedPage.close()
+  const days = Array.from({ length: 14 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 11, 14 + i)).toISOString().slice(0, 10),
+    slots: i === 0 ? [{ start: '11:00', end: '11:30' }] : [],
+  }))
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 900 }, { width: 640, height: 800 }, { width: 639, height: 800 }, { width: 360, height: 800 }]) {
+    const page = await browser.newPage({ baseURL: server.address, viewport, timezoneId: 'Europe/Moscow' })
+    await page.route('**/availability', route => route.fulfill({ json: { days } }))
+    await page.goto(`/book/${meetingType.id}`)
+    await page.locator('[data-slot=calendar-grid]').waitFor()
+    await page.getByLabel('Тема', { exact: true }).fill('Тема встречи')
+    await page.getByLabel('Цель', { exact: true }).fill('Цель встречи')
+    await page.locator(`[data-slot=calendar-grid] [data-value="${days[0].date}"]`).click()
+    await page.getByRole('button', { name: '11:00', exact: true }).click()
+    await page.getByRole('button', { name: 'Продолжить' }).click()
+    await page.waitForURL(`**/book/${meetingType.id}/confirm`)
+    const card = page.locator('main [data-slot=card]')
+    await card.waitFor()
+    const loaded = await boxShape(card)
+    let releaseCatalog!: () => void
+    const catalogGate = new Promise<void>(resolve => { releaseCatalog = resolve })
+    await page.route('**/api/meeting-types', async route => {
+      await catalogGate
+      await route.fulfill({ json: [meetingType] })
+    })
+    await page.getByRole('link', { name: 'Бронирование', exact: true }).click()
+    await page.waitForURL('**/book')
+    await page.locator('[data-slot=skeleton]').first().waitFor()
+    assert.equal(await page.locator('[data-slot=skeleton]').count(), 5)
+    await page.evaluate(id => {
+      history.pushState({ position: 99 }, '', `/book/${id}/confirm`)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    }, meetingType.id)
+    await page.waitForURL(`**/book/${meetingType.id}/confirm`)
+    const skeleton = page.locator('[data-slot=skeleton]')
+    await skeleton.first().waitFor()
+    assert.equal(await skeleton.count(), 1)
+    const shape = await boxShape(skeleton)
+    assert.equal(shape.width, loaded.width)
+    assert.ok(Math.abs(shape.height - loaded.height) < 1, `${viewport.width}: ${shape.height} vs ${loaded.height}`)
+    assert.equal(shape.radius, loaded.radius)
+    assert.notEqual(shape.animation, 'none')
+    assert.equal(await page.locator('[aria-busy=true] [role=status]').evaluate(el => el.classList.contains('sr-only')), true)
+    assert.equal(await page.getByText('Загружаем форматы встреч…').count(), 0)
+    assert.equal(await page.getByText('Загружаем доступное время…').count(), 0)
+    await checkScrollLayout(page)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    assert.equal(await skeleton.evaluate(el => getComputedStyle(el).animationName), 'none')
+    assert.equal(await skeleton.evaluate(el => el.getBoundingClientRect().height), shape.height)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    releaseCatalog()
+    await page.getByRole('button', { name: 'Подтвердить бронирование' }).waitFor()
+    assert.equal(await page.locator('[data-slot=skeleton]').count(), 0)
+    assert.equal(await page.locator('[aria-busy=true]').count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Подтвердить бронирование' }).count(), 1)
+    assert.equal(await page.getByRole('button', { name: 'Подтверждаем бронирование…' }).count(), 0)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    await page.close()
+  }
 })

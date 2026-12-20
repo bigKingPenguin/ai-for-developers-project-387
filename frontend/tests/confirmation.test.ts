@@ -2,6 +2,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from '../src/App.vue'
+import MeetingAvailability from '../src/components/MeetingAvailability.vue'
 import examples from '../../contract/examples/guest-contacts.json'
 import appointmentExamples from '../../contract/examples/appointment-text.json'
 
@@ -163,6 +164,56 @@ afterEach(() => {
   app?.unmount()
   vi.resetAllMocks()
 })
+test('на подтверждении загрузка доступности показывает тот же скелетон карточки', async () => {
+  let resolveAvailability!: (value: unknown) => void
+  sdk.getMeetingTypeAvailability.mockReturnValueOnce(new Promise(done => { resolveAvailability = done }))
+  const container = document.createElement('div')
+  document.body.innerHTML = ''
+  document.body.appendChild(container)
+  const local = createApp(MeetingAvailability, { meetingType, confirming: true })
+  local.mount(container)
+  await vi.waitFor(() => expect(sdk.getMeetingTypeAvailability).toHaveBeenCalledTimes(1))
+  const skeletons = container.querySelectorAll('[data-slot=skeleton]')
+  expect(skeletons).toHaveLength(1)
+  expect(skeletons[0].className).toContain('confirmation-skeleton')
+  expect(skeletons[0].getAttribute('aria-hidden')).toBe('true')
+  const status = container.querySelector('[aria-busy=true] [role=status]')
+  expect(status?.textContent).toContain('Загружаются данные для подтверждения бронирования')
+  expect(status?.classList.contains('sr-only')).toBe(true)
+  expect(container.textContent).not.toContain('Загружаем доступное время…')
+  resolveAvailability(success({ days }))
+  await vi.waitFor(() => expect(container.querySelectorAll('[data-slot=skeleton]')).toHaveLength(0))
+  expect(container.querySelector('[aria-busy=true]')).toBeNull()
+  local.unmount()
+})
+
+test('подтверждение показывает один скелетон карточки при загрузке каталога', async () => {
+  await review('Цель встречи')
+  expect(location.pathname).toBe('/book/m/confirm')
+  let resolveList!: (value: unknown) => void
+  sdk.listMeetingTypes.mockReturnValueOnce(new Promise(done => { resolveList = done }))
+  document.querySelector<HTMLAnchorElement>('header a[href="/book"]')!.click()
+  await vi.waitFor(() => expect(location.pathname).toBe('/book'))
+  await vi.waitFor(() => expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(5))
+  history.pushState({ position: 99 }, '', '/book/m/confirm')
+  window.dispatchEvent(new PopStateEvent('popstate'))
+  await vi.waitFor(() => expect(document.title).toBe('Подтверждение бронирования — By Appointment Only'))
+  const skeletons = () => [...document.querySelectorAll('main [data-slot=skeleton]')]
+  const status = () => document.querySelector('main [aria-busy=true] [role=status]')
+  expect(skeletons()).toHaveLength(1)
+  expect(skeletons()[0].className).toContain('confirmation-skeleton')
+  expect(status()?.textContent).toContain('Загружаются данные для подтверждения бронирования')
+  expect(status()?.classList.contains('sr-only')).toBe(true)
+  expect(skeletons()[0].getAttribute('aria-hidden')).toBe('true')
+  expect(text()).not.toContain('Загружаем форматы встреч…')
+  expect(text()).not.toContain('Загружаем доступное время…')
+  resolveList(success([meetingType]))
+  await vi.waitFor(() => expect(skeletons()).toHaveLength(0))
+  expect(document.querySelector('main [aria-busy=true]')).toBeNull()
+  expect(location.pathname).toBe('/book/m/confirm')
+  expect(field('guestEmail')).not.toBeNull()
+})
+
 test('подтверждение показывает название этапа и возвращает к бронированию', async () => {
   await review()
   expect(location.pathname).toBe('/book/m/confirm')
@@ -341,6 +392,21 @@ test.each(['та же дата', 'другая дата', 'пустое окно
   }
   expect(sdk.createAppointment).toHaveBeenCalledTimes(1)
 })
+test('при конфликте слота во время повторной загрузки доступности виден скелетон блока', async () => {
+  await review('Цель при конфликте')
+  let resolveAvailability!: (value: unknown) => void
+  sdk.getMeetingTypeAvailability.mockReturnValueOnce(new Promise(done => { resolveAvailability = done }))
+  sdk.createAppointment.mockResolvedValueOnce(failure(409, { code: 'slot_unavailable' }))
+  await click(confirm)
+  await vi.waitFor(() => expect(location.pathname).toBe('/book/m'))
+  await vi.waitFor(() => expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(1))
+  expect(document.querySelector('main [aria-busy=true] [role=status]')?.textContent).toContain('Загружается доступное время')
+  expect(text()).not.toContain('Загружаем доступное время…')
+  resolveAvailability(success({ days }))
+  await vi.waitFor(() => expect(button('11:00')).toBeDefined())
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
+})
+
 test('смена даты сохраняет введённые тему, цель и контакты и требует нового выбора времени', async () => {
   await openForm('Начальная цель')
   fill('guestName', 'Ли')
