@@ -9,10 +9,12 @@ import type { SubmissionState } from '../lib/pageNavigation'
 import { createAppointment, getMeetingTypeAvailability, type CreateAppointmentInput, type AvailabilityDay, type MeetingType, type Slot } from '../api/generated'
 import { Button } from './ui/button'
 import GuestContactForm from './GuestContactForm.vue'
+import BookingDetailsForm from './BookingDetailsForm.vue'
 import MeetingTypeInfo from './MeetingTypeInfo.vue'
 import MeetingInterval from './MeetingInterval.vue'
 import { appointmentRecovery, usableAppointment } from '../lib/appointmentResult'
 import type { Contacts, ContactErrors } from '../lib/guestContacts'
+import { normalizeDetails, validateDetails, type BookingDetails, type DetailErrors } from '../lib/appointmentDetails'
 import { isCodeOnly, isJson } from '../meetingType'
 import { calendarDateMillis, displayDate, isWorkday, isWorkingSlot } from '../lib/calendarTime'
 
@@ -24,6 +26,8 @@ const selectedDay = ref<AvailabilityDay>()
 const selectedSlot = ref<Slot>()
 const contacts = ref<Contacts>({ guestName: '', guestEmail: '' })
 const contactErrors = ref<ContactErrors>({})
+const details = ref<BookingDetails>({ topic: '' })
+const detailErrors = ref<DetailErrors>({})
 const result = ref<SubmissionState>('idle')
 watch(result, value => emit('submission', value), { flush: 'sync' })
 const reviewed = ref(false)
@@ -48,13 +52,20 @@ async function confirm() {
   result.value = 'pending'
   try {
     const body: CreateAppointmentInput = {
-      meetingTypeId: props.meetingType.id, date: selectedDay.value.date, start: selectedSlot.value.start, ...contacts.value,
+      meetingTypeId: props.meetingType.id, date: selectedDay.value.date, start: selectedSlot.value.start,
+      topic: details.value.topic, ...contacts.value,
     }
     const { response, data, error } = await createAppointment({ body, redirect: 'error' })
     if (response?.status === 201 && isJson(response) &&
       usableAppointment(data, body, selectedSlot.value, props.meetingType.durationMinutes)) {
+      toast.success('Встреча забронирована', { description: `${data.topic}\n${displayDate(data.date)} · ${data.start}–${data.end} МСК` })
+      details.value = { topic: '' }
+      detailErrors.value = {}
+      contacts.value = { guestName: '', guestEmail: '' }
+      contactErrors.value = {}
+      selectedDay.value = undefined
+      selectedSlot.value = undefined
       reviewed.value = false
-      toast.success('Встреча забронирована', { description: `${displayDate(data.date)} · ${data.start}–${data.end} МСК` })
       emit('completed')
       return
     }
@@ -68,8 +79,16 @@ async function confirm() {
       if (recovery) {
         result.value = 'idle'
         toast.error(recovery.message)
-        contactErrors.value = recovery.errors ?? {}
-        if (recovery.step === 'time') {
+        const errors = recovery.errors ?? {}
+        contactErrors.value = {}
+        if (errors.guestName) contactErrors.value.guestName = errors.guestName
+        if (errors.guestEmail) contactErrors.value.guestEmail = errors.guestEmail
+        detailErrors.value = {}
+        if (errors.topic) detailErrors.value.topic = errors.topic
+        if (recovery.step === 'booking') {
+          reviewed.value = false
+          emit('navigate', path, true)
+        } else if (recovery.step === 'time') {
           emit('navigate', path, true)
           selectedSlot.value = undefined
           if (recovery.resetDate) selectedDay.value = undefined
@@ -92,6 +111,11 @@ function chooseDate(date?: string) {
 }
 
 function review() {
+  const normalized = normalizeDetails(details.value)
+  const validation = validateDetails(normalized)
+  detailErrors.value = validation
+  if (validation.topic) return
+  details.value = normalized
   reviewed.value = true
   emit('navigate', `${path}/confirm`)
 }
@@ -139,7 +163,7 @@ onMounted(load)
 <template>
   <section class="space-y-5">
     <Card class="gap-2 p-5 wrap-anywhere">
-      <MeetingTypeInfo :meeting-type="meetingType" />
+      <MeetingTypeInfo :meeting-type="meetingType" :topic="confirming ? details.topic : undefined" />
       <template v-if="confirming && selectedDay && selectedSlot">
         <MeetingInterval class="mt-2 border-t pt-4" :date="selectedDay.date" :interval="selectedSlot" />
         <GuestContactForm v-model="contacts" v-model:errors="contactErrors" :result="result"
@@ -148,6 +172,7 @@ onMounted(load)
       </template>
     </Card>
     <template v-if="!confirming">
+      <BookingDetailsForm v-model="details" v-model:errors="detailErrors" />
       <p v-if="state.status === 'loading'" role="status" class="list-state">Загружаем доступное время…</p>
       <div v-else-if="state.status === 'error'" class="list-state">
         <p role="alert">Не удалось загрузить доступное время</p>

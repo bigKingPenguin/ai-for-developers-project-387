@@ -91,7 +91,7 @@ func invalidText(field generated.FieldErrorField, value string, limit int) *gene
 		reason = generated.Required
 	case utf8.RuneCountInString(value) > limit:
 		reason = generated.TooLong
-	case (field == generated.Title || field == generated.GuestName) && strings.ContainsAny(value, "\r\n\v\f\u0085\u2028\u2029"):
+	case (field == generated.Title || field == generated.Topic || field == generated.GuestName) && strings.ContainsAny(value, "\r\n\v\f\u0085\u2028\u2029"):
 		reason = generated.MustBeSingleLine
 	default:
 		return nil

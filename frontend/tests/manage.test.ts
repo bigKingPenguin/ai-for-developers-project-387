@@ -13,8 +13,9 @@ const input = (field: string) => document.querySelector<HTMLInputElement | HTMLT
 const duration = () => document.querySelector<HTMLButtonElement>('[role="combobox"]')!
 const success = (data: unknown, status = 200) => ({ response: Response.json(data, { status }), data })
 const item = { id: 'opaque', title: 'Встреча', description: 'Первый разговор', durationMinutes: 30 }
+const topic = 'Разговор о проекте'
 const appointment = {
-  id: 'first', meetingType: item, date: '2026-12-15', start: '10:30', end: '11:00',
+  id: 'first', meetingType: item, topic, date: '2026-12-15', start: '10:30', end: '11:00',
   guestName: 'Анна', guestEmail: 'anna@example.org', isCurrent: true,
 }
 
@@ -80,6 +81,11 @@ test.each([
   ['начало вне сетки', success([{ ...appointment, start: '10:07', end: '10:37' }])],
   ['через обед', success([{ ...appointment, start: '13:45', end: '14:15' }])],
   ['нет статуса встречи', success([{ ...appointment, isCurrent: undefined }])],
+  ['нет темы', success([{ ...appointment, topic: undefined }])],
+  ['пустая тема', success([{ ...appointment, topic: '' }])],
+  ['тема с краевыми пробелами', success([{ ...appointment, topic: ` ${topic} ` }])],
+  ['многострочная тема', success([{ ...appointment, topic: 'А\nБ' }])],
+  ['слишком длинная тема', success([{ ...appointment, topic: 'я'.repeat(101) }])],
 ])('%s: ошибка предстоящих встреч, повтор только чтения, видны контакты и «Сейчас»', async (_, result) => {
   if (result instanceof Error) upcoming.mockRejectedValueOnce(result)
   else upcoming.mockResolvedValueOnce(result)
@@ -92,9 +98,11 @@ test.each([
   button('Попробовать снова').click()
   await vi.waitFor(() => expect(document.querySelectorAll('main li')).toHaveLength(2))
   const [current, future] = document.querySelectorAll('main li')
-  for (const value of ['Сейчас', '15 декабря, вторник', '10:30–11:00', item.title, item.description, appointment.guestName, appointment.guestEmail]) {
+  for (const value of ['Сейчас', '15 декабря, вторник', '10:30–11:00', 'МСК (UTC+3)', '30 минут', appointment.topic, appointment.guestName, appointment.guestEmail]) {
     expect(current.textContent).toContain(value)
   }
+  expect(current.textContent).not.toContain(item.title)
+  expect(current.textContent).not.toContain(item.description)
   expect(future.textContent).not.toContain('Сейчас')
   expect(list).toHaveBeenCalledTimes(1)
   expect(upcoming).toHaveBeenCalledTimes(2)

@@ -11,7 +11,7 @@ import (
 func (c calendarAPI) ListUpcomingAppointments(ctx context.Context, _ api.ListUpcomingAppointmentsRequestObject) (api.ListUpcomingAppointmentsResponseObject, error) {
 	now := c.now().Unix()
 	rows, err := c.db.QueryContext(ctx, `SELECT a.id, m.id, m.title, m.description, m.duration_minutes,
-		a.guest_name, a.guest_email, a.starts_at, a.ends_at
+		a.topic, a.guest_name, a.guest_email, a.starts_at, a.ends_at
 		FROM appointments a JOIN meeting_types m ON m.id = a.meeting_type_id
 		WHERE a.ends_at > ? ORDER BY a.starts_at`, now)
 	if err != nil {
@@ -24,7 +24,7 @@ func (c calendarAPI) ListUpcomingAppointments(ctx context.Context, _ api.ListUpc
 		var start, end int64
 		mt := &item.MeetingType
 		if err := rows.Scan(&item.Id, &mt.Id, &mt.Title, &mt.Description, &mt.DurationMinutes,
-			&item.GuestName, &item.GuestEmail, &start, &end); err != nil {
+			&item.Topic, &item.GuestName, &item.GuestEmail, &start, &end); err != nil {
 			return upcomingFailure(err), nil
 		}
 		localStart := time.Unix(start, 0).In(moscow)

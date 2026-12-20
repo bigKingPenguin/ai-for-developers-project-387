@@ -55,6 +55,10 @@ func (c calendarAPI) CreateAppointment(ctx context.Context, req api.CreateAppoin
 	case input.Start == "":
 		return invalidAppointment(api.Start, api.Required), nil
 	}
+	topic := strings.TrimSpace(input.Topic)
+	if field := invalidText(api.Topic, topic, 100); field != nil {
+		return api.CreateAppointment422JSONResponse(validationFailed(*field)), nil
+	}
 	name, email := strings.TrimSpace(input.GuestName), strings.TrimSpace(input.GuestEmail)
 	if invalid := validateContacts(name, email); invalid != nil {
 		return invalid, nil
@@ -105,10 +109,10 @@ func (c calendarAPI) CreateAppointment(ctx context.Context, req api.CreateAppoin
 	}
 	result := api.CreateAppointment201JSONResponse{
 		Id: uuid.NewString(), MeetingType: mt, Date: openapitypes.Date{Time: date}, Start: input.Start, End: end.Format("15:04"),
-		GuestName: name, GuestEmail: email,
+		Topic: topic, GuestName: name, GuestEmail: email,
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO appointments (id, meeting_type_id, guest_name, guest_email, starts_at, ends_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, result.Id, mt.Id, result.GuestName, result.GuestEmail, start.Unix(), end.Unix())
+	_, err = tx.ExecContext(ctx, `INSERT INTO appointments (id, meeting_type_id, guest_name, guest_email, starts_at, ends_at, topic)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, result.Id, mt.Id, result.GuestName, result.GuestEmail, start.Unix(), end.Unix(), result.Topic)
 	if err != nil {
 		return appointmentFailure(err), nil
 	}

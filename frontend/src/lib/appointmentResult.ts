@@ -1,22 +1,26 @@
 import type { Appointment, AppointmentFieldError, CreateAppointmentError, CreateAppointmentInput, Slot } from '../api/generated'
 import { contactMessage, type ContactErrors } from './guestContacts'
+import { detailMessage, usableTopic, type DetailErrors } from './appointmentDetails'
 import { isCodeOnly, usableMeetingType } from '../meetingType'
+
+type AppointmentErrors = ContactErrors & DetailErrors
 
 export function usableAppointment(data: Appointment | undefined, body: CreateAppointmentInput, slot: Slot, duration: number): data is Appointment {
   return !!data && typeof data.id === 'string' && data.id.length > 0 && usableMeetingType(data.meetingType) &&
     data.meetingType.id === body.meetingTypeId && data.meetingType.durationMinutes === duration &&
+    usableTopic(data.topic) && data.topic === body.topic &&
     data.date === body.date && data.start === body.start && data.end === slot.end &&
     data.guestName === body.guestName && data.guestEmail === body.guestEmail
 }
 
 type Recovery =
   | { step: 'catalog' }
-  | { step: 'time' | 'contacts', message: string, errors?: ContactErrors, resetDate?: boolean }
+  | { step: 'time' | 'booking' | 'contacts', message: string, errors?: AppointmentErrors, resetDate?: boolean }
 
 function validationRecovery(fields: AppointmentFieldError[]): Recovery | undefined {
   if (!Array.isArray(fields) || !fields.length) return
   const seen = new Set<string>()
-  const errors: ContactErrors = {}
+  const errors: AppointmentErrors = {}
   for (const reason of fields) {
     if (!reason || seen.has(reason.field)) return
     const { field, code } = reason
@@ -25,6 +29,10 @@ function validationRecovery(fields: AppointmentFieldError[]): Recovery | undefin
       const message = contactMessage(field, code)
       if (!message) return
       errors[field] = message
+    } else if (field === 'topic') {
+      const message = detailMessage('topic', code)
+      if (!message) return
+      errors.topic = message
     } else if (field === 'date') {
       if (!['invalid_date', 'non_working_day', 'required', 'invalid_type'].includes(code)) return
     } else if (field === 'start') {
@@ -35,6 +43,7 @@ function validationRecovery(fields: AppointmentFieldError[]): Recovery | undefin
   if (seen.has('date') || seen.has('start')) {
     return { step: 'time', message: 'Выберите доступную дату и время.', resetDate: seen.has('date'), errors }
   }
+  if (seen.has('topic')) return { step: 'booking', message: 'Исправьте тему встречи.', errors }
   return { step: 'contacts', message: 'Исправьте контакты.', errors }
 }
 

@@ -244,6 +244,7 @@ components:
         - date
         - start
         - end
+        - topic
         - guestName
         - guestEmail
       properties:
@@ -259,6 +260,8 @@ components:
           $ref: '#/components/schemas/MoscowTime'
         end:
           $ref: '#/components/schemas/MoscowTime'
+        topic:
+          type: string
         guestName:
           type: string
         guestEmail:
@@ -315,6 +318,24 @@ components:
                 - invalid_type
                 - invalid_time
                 - invalid_start
+          allOf:
+            - $ref: '#/components/schemas/FieldError'
+        - type: object
+          required:
+            - field
+            - code
+          properties:
+            field:
+              type: string
+              enum:
+                - topic
+            code:
+              type: string
+              enum:
+                - required
+                - invalid_type
+                - too_long
+                - must_be_single_line
           allOf:
             - $ref: '#/components/schemas/FieldError'
         - type: object
@@ -383,6 +404,7 @@ components:
         - meetingTypeId
         - date
         - start
+        - topic
         - guestName
         - guestEmail
       properties:
@@ -394,6 +416,9 @@ components:
           x-go-type: string
         start:
           $ref: '#/components/schemas/MoscowTime'
+        topic:
+          type: string
+          description: Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points.
         guestName:
           type: string
           description: Trim leading and trailing Unicode whitespace, then require a single line of 1–100 Unicode code points.
@@ -426,6 +451,7 @@ components:
             - meetingTypeId
             - date
             - start
+            - topic
             - guestName
             - guestEmail
         code:
@@ -629,6 +655,7 @@ components:
         - date
         - start
         - end
+        - topic
         - guestName
         - guestEmail
         - isCurrent
@@ -645,6 +672,8 @@ components:
           $ref: '#/components/schemas/MoscowTime'
         end:
           $ref: '#/components/schemas/MoscowTime'
+        topic:
+          type: string
         guestName:
           type: string
         guestEmail:

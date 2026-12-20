@@ -64,10 +64,10 @@ func TestUpcomingAppointmentsAtBoundaryAfterRestart(t *testing.T) {
 	want := []map[string]any{
 		{"id": current.body["id"], "date": day, "start": "10:30", "end": "11:00", "isCurrent": true,
 			"meetingType": map[string]any{"id": "b", "title": "Тип", "description": "Полчаса", "durationMinutes": 30.0},
-			"guestName":   "Анна", "guestEmail": "anna+work@example.org"},
+			"topic":       "Обсуждение", "guestName": "Анна", "guestEmail": "anna+work@example.org"},
 		{"id": future.body["id"], "date": day, "start": "11:00", "end": "12:00", "isCurrent": false,
 			"meetingType": map[string]any{"id": "a", "title": "Тип", "description": "Час", "durationMinutes": 60.0},
-			"guestName":   "Анна", "guestEmail": "anna+work@example.org"},
+			"topic":       "Обсуждение", "guestName": "Анна", "guestEmail": "anna+work@example.org"},
 	}
 	if got := readUpcoming(t, restarted); !reflect.DeepEqual(got, want) {
 		t.Errorf("upcoming after restart: got %v, want %v", got, want)

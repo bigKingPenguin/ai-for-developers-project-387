@@ -56,7 +56,7 @@ func seedAppointmentTypes(t *testing.T, db *sql.DB) {
 }
 
 func appointmentBody(typeID, date, start string) string {
-	return fmt.Sprintf(`{"meetingTypeId":%q,"date":%q,"start":%q,"guestName":" Анна ","guestEmail":" anna+work@example.org "}`, typeID, date, start)
+	return fmt.Sprintf(`{"meetingTypeId":%q,"date":%q,"start":%q,"topic":" Обсуждение ","guestName":" Анна ","guestEmail":" anna+work@example.org "}`, typeID, date, start)
 }
 
 type appointmentReply struct {
@@ -118,6 +118,40 @@ func TestAppointmentRejectsPartialOverlapAcrossTypes(t *testing.T) {
 	wantAppointmentCount(t, db, 1)
 }
 
+func TestAppointmentTextExamples(t *testing.T) {
+	data, err := os.ReadFile("../contract/examples/appointment-text.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ Field, Input, Value, Code string }
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for i, example := range cases {
+		t.Run(fmt.Sprintf("%s/%d", example.Field, i), func(t *testing.T) {
+			db, server := appointmentFixture(t)
+			input := map[string]any{
+				"meetingTypeId": "a", "date": "2026-12-15", "start": "10:00", "topic": "Тема", "guestName": "Гость", "guestEmail": "guest@example.org",
+			}
+			input[example.Field] = example.Input
+			body, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reply := book(t, server, string(body))
+			if example.Code != "" {
+				wantFieldError(t, reply, example.Field, example.Code)
+				wantAppointmentCount(t, db, 0)
+				return
+			}
+			if reply.status != 201 || reply.body[example.Field] != example.Value {
+				t.Errorf("got %d %v, want 201 and %s=%q", reply.status, reply.body, example.Field, example.Value)
+			}
+			wantAppointmentCount(t, db, 1)
+		})
+	}
+}
+
 func TestAppointmentContactExamples(t *testing.T) {
 	data, err := os.ReadFile("../contract/examples/guest-contacts.json")
 	if err != nil {
@@ -131,7 +165,7 @@ func TestAppointmentContactExamples(t *testing.T) {
 		t.Run(fmt.Sprintf("%s/%d", example.Field, i), func(t *testing.T) {
 			db, server := appointmentFixture(t)
 			input := map[string]string{
-				"meetingTypeId": "a", "date": "2026-12-15", "start": "10:00", "guestName": "Гость", "guestEmail": "guest@example.org",
+				"meetingTypeId": "a", "date": "2026-12-15", "start": "10:00", "topic": "Тема", "guestName": "Гость", "guestEmail": "guest@example.org",
 			}
 			input[example.Field] = example.Input
 			body, err := json.Marshal(input)
@@ -195,7 +229,7 @@ func TestAppointmentCalendar(t *testing.T) {
 				}
 				want := map[string]any{
 					"id": id, "meetingType": map[string]any{"id": "a", "title": "Тип", "description": "Час", "durationMinutes": 60.0},
-					"date": test.date, "start": "13:00", "end": "14:00", "guestName": "Анна", "guestEmail": "anna+work@example.org",
+					"topic": "Обсуждение", "date": test.date, "start": "13:00", "end": "14:00", "guestName": "Анна", "guestEmail": "anna+work@example.org",
 				}
 				if reply.status != 201 || !reflect.DeepEqual(reply.body, want) {
 					t.Errorf("got %d %v, want 201 %v", reply.status, reply.body, want)
@@ -283,14 +317,14 @@ func TestConfirmedAppointmentSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened, restarted := appointmentServer(t, path)
-	var name, email, title, typeID string
+	var name, email, topic, title, typeID string
 	var starts, ends int64
-	err := reopened.QueryRow(`SELECT guest_name, guest_email, starts_at, ends_at, m.title, m.id
+	err := reopened.QueryRow(`SELECT guest_name, guest_email, starts_at, ends_at, a.topic, m.title, m.id
 		FROM appointments a JOIN meeting_types m ON m.id = a.meeting_type_id WHERE a.id = ?`, reply.body["id"]).
-		Scan(&name, &email, &starts, &ends, &title, &typeID)
+		Scan(&name, &email, &starts, &ends, &topic, &title, &typeID)
 	wantStart := time.Date(2026, 12, 15, 7, 0, 0, 0, time.UTC).Unix()
-	if err != nil || name != "Анна" || email != "anna+work@example.org" || starts != wantStart || ends != wantStart+3600 || title != "Тип" || typeID != "a" {
-		t.Fatalf("reopened row: %s %s %d %d %s %s, error %v", name, email, starts, ends, title, typeID, err)
+	if err != nil || name != "Анна" || email != "anna+work@example.org" || starts != wantStart || ends != wantStart+3600 || topic != "Обсуждение" || title != "Тип" || typeID != "a" {
+		t.Fatalf("reopened row: %s %s %d %d %s %s %s, error %v", name, email, starts, ends, topic, title, typeID, err)
 	}
 	resp, err := restarted.Client().Get(restarted.URL + "/api/meeting-types/b/availability")
 	if err != nil {
@@ -347,6 +381,7 @@ func TestAppointmentPostBody(t *testing.T) {
 		{"array", "[]", "application/json", 400, "invalid_request", ""},
 		{"null", "null", "application/json", 400, "invalid_request", ""},
 		{"number instead of name", strings.Replace(valid, `" Анна "`, `17`, 1), "application/json", 422, "invalid_type", "guestName"},
+		{"number instead of topic", strings.Replace(valid, `" Обсуждение "`, `17`, 1), "application/json", 422, "invalid_type", "topic"},
 		{"missing media type", valid, "", 415, "unsupported_media_type", ""},
 		{"unsupported media type", valid, "text/plain", 415, "unsupported_media_type", ""},
 	}
@@ -354,7 +389,7 @@ func TestAppointmentPostBody(t *testing.T) {
 	if err := json.Unmarshal([]byte(valid), &object); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"meetingTypeId", "date", "start", "guestName", "guestEmail"} {
+	for _, field := range []string{"meetingTypeId", "date", "start", "topic", "guestName", "guestEmail"} {
 		for _, reason := range []string{"required", "invalid_type"} {
 			original := object[field]
 			if reason == "required" {
