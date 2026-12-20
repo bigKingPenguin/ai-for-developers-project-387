@@ -25,7 +25,7 @@ jobs:
        contains(github.event.comment.body, ' /opencode') ||
        startsWith(github.event.comment.body, '/opencode'))
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     permissions:
       contents: read
       actions: read
@@ -191,15 +191,54 @@ jobs:
         with:
           token: ${{ secrets.AGENT_GITHUB_TOKEN }}
 
-      - name: Setup Node 24
-        id: setup-node
+      - name: Setup mise
+        id: setup-mise
         if: >-
           steps.context.outputs.is_fork != 'true' &&
           (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true') &&
           steps.preflight.outputs.reason == ''
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          node-version: 24.x
+          version: 2026.12.3
+
+      - name: Prepare project toolchain and dependencies
+        id: setup-deps
+        if: >-
+          steps.context.outputs.is_fork != 'true' &&
+          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true') &&
+          steps.preflight.outputs.reason == ''
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          mise trust
+          mise install --locked
+          mise run deps
+
+      - name: Validate timeout budget
+        id: timeout-budget
+        if: >-
+          steps.context.outputs.is_fork != 'true' &&
+          (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true') &&
+          steps.preflight.outputs.reason == ''
+        env:
+          AGENT_TIMEOUT_SECONDS: "900"
+          JOB_TIMEOUT_MINUTES: "35"
+          PREP_BUDGET_MINUTES: "12"
+          POST_BUDGET_MINUTES: "5"
+        run: |
+          set -euo pipefail
+          agent_budget_minutes=$(( (AGENT_TIMEOUT_SECONDS + 59) / 60 ))
+          required_budget_minutes=$(( PREP_BUDGET_MINUTES + agent_budget_minutes + POST_BUDGET_MINUTES ))
+          echo "prep_budget_minutes=$PREP_BUDGET_MINUTES"
+          echo "agent_timeout_seconds=$AGENT_TIMEOUT_SECONDS"
+          echo "agent_budget_minutes=$agent_budget_minutes"
+          echo "post_budget_minutes=$POST_BUDGET_MINUTES"
+          echo "required_budget_minutes=$required_budget_minutes"
+          echo "job_timeout_minutes=$JOB_TIMEOUT_MINUTES"
+          if [ "$required_budget_minutes" -gt "$JOB_TIMEOUT_MINUTES" ]; then
+            echo "::error::Job timeout budget is too small for preparation + agent timeout + post-processing."
+            exit 1
+          fi
 
       - name: Install OpenCode CLI 2.5.1
         id: install-opencode
@@ -208,7 +247,7 @@ jobs:
           (steps.context.outputs.is_pr != 'true' || steps.budget.outputs.allowed == 'true') &&
           steps.preflight.outputs.reason == ''
         timeout-minutes: 2
-        run: npm install --global --allow-scripts=@opencode/cli @opencode/cli@2.5.1 # jactionlint ignore=adhoc-packages
+        run: mise exec -- npm install --global --allow-scripts=@opencode/cli @opencode/cli@2.5.1 # jactionlint ignore=adhoc-packages
 
       - name: Configure git author
         id: configure-git
@@ -231,18 +270,121 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          AGENT_TIMEOUT_SECONDS: "900"
           NUMBER: ${{ steps.context.outputs.number }}
           COMMENT_BODY: ${{ github.event.comment.body }}
           REVIEW_CONTEXT: ${{ steps.context.outputs.review_context }}
           OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"question","resource":"*","effect":"deny"}]}'
         run: |
           set +e
+          if [ -n "${OPENCODE_API_KEY:-}" ]; then
+            echo "::add-mask::$OPENCODE_API_KEY"
+          fi
+          if [ -n "${GH_TOKEN:-}" ]; then
+            echo "::add-mask::$GH_TOKEN"
+          fi
+          if [ -n "${AGENT_GITHUB_TOKEN:-}" ]; then
+            echo "::add-mask::$AGENT_GITHUB_TOKEN"
+          fi
+
+          cat > "$RUNNER_TEMP/redact-stream.py" <<'PY'
+          import os
+          import re
+          import sys
+
+          SECRET_ENV_KEYS = ("OPENCODE_API_KEY", "GH_TOKEN", "AGENT_GITHUB_TOKEN")
+
+          def redact(text: str) -> str:
+              for key in SECRET_ENV_KEYS:
+                  value = os.environ.get(key, "")
+                  if value:
+                      text = text.replace(value, "***")
+              text = re.sub(r'\bgh[pousr]_[A-Za-z0-9_]+\b', "***", text)
+              text = re.sub(r'\bsk-[A-Za-z0-9]{20,}\b', "***", text)
+              text = re.sub(
+                  r'((?:token|authorization|api[_-]?key|secret|password)\s*[:=]\s*["\']?)[^\s,"\']+',
+                  r'\1***',
+                  text,
+                  flags=re.IGNORECASE,
+              )
+              return text
+
+          for raw_line in sys.stdin:
+              sys.stdout.write(redact(raw_line))
+              sys.stdout.flush()
+          PY
+
+          cat > "$RUNNER_TEMP/trace-stream.py" <<'PY'
+          import json
+          import os
+          import re
+          import sys
+
+          SECRET_ENV_KEYS = ("OPENCODE_API_KEY", "GH_TOKEN", "AGENT_GITHUB_TOKEN")
+
+          def redact(text: str) -> str:
+              for key in SECRET_ENV_KEYS:
+                  value = os.environ.get(key, "")
+                  if value:
+                      text = text.replace(value, "***")
+              text = re.sub(r'\bgh[pousr]_[A-Za-z0-9_]+\b', "***", text)
+              text = re.sub(r'\bsk-[A-Za-z0-9]{20,}\b', "***", text)
+              text = re.sub(
+                  r'((?:token|authorization|api[_-]?key|secret|password)\s*[:=]\s*["\']?)[^\s,"\']+',
+                  r'\1***',
+                  text,
+                  flags=re.IGNORECASE,
+              )
+              return text
+
+          def to_text(value):
+              if value is None:
+                  return ""
+              if isinstance(value, str):
+                  return value
+              return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+          def emit(line: str):
+              line = redact(line.rstrip("\n"))
+              if line:
+                  print(line, flush=True)
+
+          for raw_line in sys.stdin:
+              line = raw_line.strip()
+              if not line:
+                  continue
+              try:
+                  event = json.loads(line)
+              except Exception:
+                  continue
+              event_type = to_text(event.get("type")).lower()
+
+              if "tool" in event_type or "tool" in event or "tool_name" in event:
+                  name = to_text(((event.get("tool") or {}).get("name") if isinstance(event.get("tool"), dict) else event.get("tool")) or event.get("tool_name") or event.get("name"))
+                  payload = event.get("input") or event.get("args") or event.get("parameters") or event.get("arguments")
+                  emit(f"[tool] {name} input={to_text(payload)}")
+              elif "command" in event_type or "shell" in event_type or "command" in event or "cmd" in event:
+                  command = to_text(event.get("command") or event.get("cmd") or ((event.get("input") or {}).get("command") if isinstance(event.get("input"), dict) else ""))
+                  emit(f"[command] {command}")
+              elif event_type == "error" or "error" in event:
+                  err = event.get("error")
+                  message = ""
+                  if isinstance(err, dict):
+                      message = to_text(err.get("message"))
+                  if not message:
+                      message = to_text(event.get("message") or event.get("text"))
+                  emit(f"[error] {message}")
+              elif "progress" in event_type or event_type in ("status", "state"):
+                  message = to_text(event.get("message") or event.get("text") or event.get("status") or event.get("state"))
+                  emit(f"[progress] {message}")
+          PY
+
           EXTRA_CONTEXT=""
           MODEL_STATE="unknown"
           if [ -n "$REVIEW_CONTEXT" ]; then
             EXTRA_CONTEXT="The command was posted as a line comment in PR diff. Context JSON: $REVIEW_CONTEXT. The final response must address this exact thread context."
           fi
-          timeout -k 15s 900s opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash --format json "
+          timeout -k 15s "${AGENT_TIMEOUT_SECONDS}s" opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash --format json "
             You are the coding agent of the repository $GITHUB_REPOSITORY, started by GitHub Actions.
             A trusted human commented on issue or pull request #$NUMBER. The comment is your task.
             Read AGENTS.md first. Read the discussion with gh issue view $NUMBER --comments.
@@ -258,7 +400,9 @@ jobs:
             Do not post to GitHub yourself (do not run gh issue comment / gh pr comment / gh api to publish the answer).
             Comment:
             $COMMENT_BODY
-          " < /dev/null > "$RUNNER_TEMP/opencode-agent.jsonl" 2> "$RUNNER_TEMP/opencode-agent.stderr"
+          " < /dev/null \
+            > >(tee "$RUNNER_TEMP/opencode-agent.jsonl" | python3 "$RUNNER_TEMP/trace-stream.py") \
+            2> >(tee "$RUNNER_TEMP/opencode-agent.stderr" | python3 "$RUNNER_TEMP/redact-stream.py" >&2)
           exit_code=$?
           if [ "$exit_code" -eq 0 ] || [ "$exit_code" -eq 124 ] || [ "$exit_code" -eq 137 ]; then
             MODEL_STATE="yes"
@@ -276,6 +420,100 @@ jobs:
           else
             echo "result=agent_failed" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Build OpenCode diagnostics
+        if: always() && steps.run-agent.outcome != ''
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          redact_file() {
+            src="$1"
+            dest="$2"
+            python3 - "$src" "$dest" <<'PY'
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          src = Path(sys.argv[1])
+          dest = Path(sys.argv[2])
+          if not src.exists():
+              dest.write_text("", encoding="utf-8")
+              raise SystemExit(0)
+
+          text = src.read_text(encoding="utf-8", errors="replace")
+          for key in ("OPENCODE_API_KEY", "GH_TOKEN", "AGENT_GITHUB_TOKEN"):
+              value = os.environ.get(key, "")
+              if value:
+                  text = text.replace(value, "***")
+
+          text = re.sub(r'\bgh[pousr]_[A-Za-z0-9_]+\b', "***", text)
+          text = re.sub(r'\bsk-[A-Za-z0-9]{20,}\b', "***", text)
+          text = re.sub(
+              r'((?:token|authorization|api[_-]?key|secret|password)\s*[:=]\s*["\']?)[^\s,"\']+',
+              r'\1***',
+              text,
+              flags=re.IGNORECASE,
+          )
+          dest.write_text(text, encoding="utf-8")
+          PY
+          }
+
+          if [ -f "$RUNNER_TEMP/opencode-agent.jsonl" ]; then
+            redact_file "$RUNNER_TEMP/opencode-agent.jsonl" "$RUNNER_TEMP/opencode-agent.sanitized.jsonl"
+          fi
+          if [ -f "$RUNNER_TEMP/opencode-agent.stderr" ]; then
+            redact_file "$RUNNER_TEMP/opencode-agent.stderr" "$RUNNER_TEMP/opencode-agent.sanitized.stderr"
+          fi
+
+          {
+            echo "OpenCode diagnostics"
+            echo "- exit_code: ${{ steps.run-agent.outputs.exit_code }}"
+            echo "- result: ${{ steps.run-agent.outputs.result }}"
+            echo "- model_state: ${{ steps.run-agent.outputs.model_state }}"
+            echo
+
+            if [ -f "$RUNNER_TEMP/opencode-agent.sanitized.jsonl" ]; then
+              echo "== Structured trace (sanitized, best effort) =="
+              jq -r '
+                def s(v): (v // empty | tostring);
+                if type != "object" then empty
+                elif ((.type // "") | test("tool"; "i")) or has("tool") or has("tool_name") then
+                  "tool: " + s(.tool.name // .tool // .tool_name // .name) + " input=" + s(.input // .args // .parameters // .arguments // .tool?.input // .tool?.arguments)
+                elif ((.type // "") | test("command|shell"; "i")) or has("command") or has("cmd") then
+                  "command: " + s(.command // .cmd // .input?.command)
+                elif (.type // "") == "error" then
+                  "error: " + s(.error?.message // .message // .text)
+                elif ((.type // "") | test("progress|status|state"; "i")) then
+                  "progress: " + s(.message // .text // .status // .state)
+                else empty
+                end
+              ' "$RUNNER_TEMP/opencode-agent.sanitized.jsonl" | tail -n 300 || true
+              echo
+            fi
+
+            if [ -f "$RUNNER_TEMP/opencode-agent.sanitized.stderr" ]; then
+              echo "== stderr (sanitized, tail) =="
+              tail -n 200 "$RUNNER_TEMP/opencode-agent.sanitized.stderr"
+            fi
+          } > "$RUNNER_TEMP/opencode-diagnostics.log"
+
+          cat "$RUNNER_TEMP/opencode-diagnostics.log"
+
+      - name: Upload OpenCode diagnostics artifact
+        if: always() && steps.run-agent.outcome != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/opencode-agent.sanitized.stderr
+            ${{ runner.temp }}/opencode-diagnostics.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Build agent reply markdown
         id: reply
@@ -388,9 +626,9 @@ jobs:
       - name: Show agent log tail
         if: always() && steps.run-agent.outcome != ''
         run: |
-          if [ -f "$RUNNER_TEMP/opencode-agent.stderr" ]; then
+          if [ -f "$RUNNER_TEMP/opencode-agent.sanitized.stderr" ]; then
             echo "OpenCode stderr tail:"
-            tail -n 80 "$RUNNER_TEMP/opencode-agent.stderr"
+            tail -n 80 "$RUNNER_TEMP/opencode-agent.sanitized.stderr"
           fi
 
       - name: Mark run as failed for technical reasons
