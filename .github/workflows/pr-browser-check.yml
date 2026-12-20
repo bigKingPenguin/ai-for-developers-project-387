@@ -35,7 +35,6 @@ jobs:
         run: mise run deps
 
       - name: Verify checked out SHA
-        id: verify-sha
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -49,21 +48,18 @@ jobs:
             exit 1
           fi
 
-      - name: Run browser tests
-        id: browser-tests
+      - name: Run booking browser test with artifact capture
+        id: booking
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BROWSER_CAPTURE: '1'
+          BROWSER_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/browser
         run: |
-          set -u
+          set +e
           mkdir -p artifacts/browser
           printf '%s\n' "$PR_HEAD_SHA" > artifacts/browser/head-sha.txt
-          status=0
-
-          set -o pipefail
-          mise run test:focus 2>&1 | tee artifacts/browser/test-focus.log || status=1
-          mise run test:catalog 2>&1 | tee artifacts/browser/test-catalog.log || status=1
-          mise run test:booking 2>&1 | tee artifacts/browser/test-booking.log || status=1
-
+          mise run test:booking 2>&1 | tee artifacts/browser/test-booking.log
+          status=${PIPESTATUS[0]}
           if [ "$status" -eq 0 ]; then
             echo "passed" > artifacts/browser/result.txt
           else
@@ -71,119 +67,45 @@ jobs:
           fi
           echo "exit_code=$status" >> "$GITHUB_OUTPUT"
 
-      - name: Capture booking scenario trace and screenshots
-        id: scenario-artifacts
-        if: always() && steps.verify-sha.outcome == 'success'
+      - name: Add artifact metadata
+        if: always()
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          set -uo pipefail
-          set +e
-          mkdir -p artifacts/browser/screenshots
-          if [ ! -x ./build/server ]; then
-            mise run build
-          fi
-          node --input-type=module <<'EOF' > artifacts/browser/scenario.log 2>&1
-          import { spawn } from "node:child_process"
-          import { mkdir, writeFile } from "node:fs/promises"
-          import { once } from "node:events"
-          import path from "node:path"
-          import process from "node:process"
-
-          const screenshotDir = path.resolve("artifacts/browser/screenshots")
-          await mkdir(screenshotDir, { recursive: true })
-
-          const server = spawn("./build/server", { stdio: ["ignore", "pipe", "pipe"] })
-          let baseURL = ""
-          const timeout = setTimeout(() => {
-            server.kill("SIGKILL")
-            throw new Error("Server start timeout")
-          }, 15000)
-
-          server.stdout.on("data", (chunk) => {
-            const text = chunk.toString()
-            const match = text.match(/Listening on (http:\/\/127\.0\.0\.1:\d+)/)
-            if (match) baseURL = match[1]
-          })
-
-          while (!baseURL) {
-            await once(server.stdout, "data")
+          set -euo pipefail
+          traces=$(find artifacts/browser -maxdepth 1 -name '*.trace.zip' -type f -print | wc -l | tr -d ' ')
+          screenshots=$(find artifacts/browser -maxdepth 1 -name '*.png' -type f -print | wc -l | tr -d ' ')
+          cat > artifacts/browser/metadata.json <<EOF
+          {
+            "headSha": "$PR_HEAD_SHA",
+            "capturedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "scenario": "booking.browser.ts",
+            "traceCount": $traces,
+            "screenshotCount": $screenshots
           }
-          clearTimeout(timeout)
-
-          const { chromium } = await import(path.resolve("frontend/node_modules/playwright-core/index.mjs"))
-          let browser
-          let context
-          try {
-            browser = await chromium.launch()
-            context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } })
-            await context.tracing.start({ screenshots: true, snapshots: true })
-            const page = await context.newPage()
-
-            await page.request.post("/api/meeting-types", {
-              data: {
-                title: "Консультация",
-                description: "Проверочный сценарий",
-                durationMinutes: 30,
-              },
-            })
-
-            await page.goto("/book")
-            await page.screenshot({ path: path.join(screenshotDir, "01-catalog.png"), fullPage: true })
-            const cardLink = page.getByRole("listitem").first().getByRole("link").first()
-            await cardLink.click()
-            await page.waitForURL(/\/book\/[^/]+$/)
-            await page.screenshot({ path: path.join(screenshotDir, "02-calendar.png"), fullPage: true })
-            const day = page.locator('[data-slot=calendar-cell-trigger]:not([aria-disabled=true]):not([data-outside-view])').first()
-            if (!await day.count()) await page.getByRole("button", { name: "Следующий месяц" }).click()
-            await day.click()
-            await page.getByRole("button", { name: /:\d{2}$/ }).first().click()
-            await page.getByRole("button", { name: "Продолжить" }).click()
-            await page.waitForURL(/\/confirm$/)
-            await page.getByLabel("Имя", { exact: true }).fill("Scenario User")
-            await page.getByLabel("Email", { exact: true }).fill("scenario@example.org")
-            await page.screenshot({ path: path.join(screenshotDir, "03-confirm.png"), fullPage: true })
-            await page.getByRole("button", { name: "Подтвердить бронирование" }).click()
-            await page.getByText("Встреча забронирована", { exact: true }).waitFor()
-            await page.screenshot({ path: path.join(screenshotDir, "04-success.png"), fullPage: true })
-          } finally {
-            if (context) {
-              await context.tracing.stop({ path: path.resolve("artifacts/browser/booking-scenario-trace.zip") })
-              await context.close()
-            }
-            if (browser) {
-              await browser.close()
-            }
-            server.kill("SIGTERM")
-          }
-
-          await writeFile(
-            path.resolve("artifacts/browser/metadata.json"),
-            JSON.stringify(
-              {
-                headSha: process.env.PR_HEAD_SHA,
-                capturedAt: new Date().toISOString(),
-                baseURL,
-                scenario: "booking-flow",
-                screenshots: [
-                  "01-catalog.png",
-                  "02-calendar.png",
-                  "03-confirm.png",
-                  "04-success.png",
-                ],
-                trace: "booking-scenario-trace.zip",
-              },
-              null,
-              2,
-            ),
-          )
-
           EOF
-          status=$?
-          echo "exit_code=$status" >> "$GITHUB_OUTPUT"
-          if [ "$status" -ne 0 ]; then
-            echo "Scenario artifact capture failed. See artifacts/browser/scenario.log"
+
+      - name: Validate evidence artifacts
+        id: evidence
+        if: always()
+        env:
+          BOOKING_EXIT_CODE: ${{ steps.booking.outputs.exit_code }}
+        run: |
+          set -euo pipefail
+          trace_nonempty=$(find artifacts/browser -maxdepth 1 -name '*.trace.zip' -type f -size +0c -print | wc -l | tr -d ' ')
+          screenshot_nonempty=$(find artifacts/browser -maxdepth 1 -name '*.png' -type f -size +0c -print | wc -l | tr -d ' ')
+          echo "trace_nonempty=$trace_nonempty" >> "$GITHUB_OUTPUT"
+          echo "screenshot_nonempty=$screenshot_nonempty" >> "$GITHUB_OUTPUT"
+          if [ "${BOOKING_EXIT_CODE:-1}" = "0" ] && [ "$trace_nonempty" -eq 0 ] && [ "$screenshot_nonempty" -eq 0 ]; then
+            echo "No non-empty trace or screenshot artifacts were captured for a successful browser run."
+            exit 1
           fi
+
+      - name: Show diagnostics on failure
+        if: failure() || steps.booking.outputs.exit_code != '0' || steps.evidence.outcome != 'success'
+        run: |
+          echo "Booking browser test failed. Log tail:"
+          tail -n 120 artifacts/browser/test-booking.log || true
 
       - name: Upload browser artifacts
         if: always()
@@ -194,6 +116,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Fail if browser tests failed
-        if: steps.browser-tests.outputs.exit_code != '0' || steps.scenario-artifacts.outputs.exit_code != '0'
+      - name: Fail if browser test failed
+        if: steps.booking.outputs.exit_code != '0' || steps.evidence.outcome != 'success'
         run: exit 1

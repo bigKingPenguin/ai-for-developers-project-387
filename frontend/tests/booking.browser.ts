@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { chromium, type Locator } from 'playwright-core'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { startServer } from './testServer.ts'
 import { checkScrollLayout } from './scrollLayout.ts'
 import { displayDate } from '../src/lib/calendarTime.ts'
@@ -35,8 +37,25 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
   const server = await startServer()
   context.after(server.close)
   const browser = await chromium.launch()
-  context.after(() => browser.close())
-  const page = await browser.newPage({ baseURL: server.address, timezoneId: 'America/Los_Angeles', viewport, hasTouch: viewport.width < 600 })
+  const artifactDir = process.env.BROWSER_ARTIFACT_DIR
+  const shouldCaptureArtifacts = Boolean(artifactDir && process.env.BROWSER_CAPTURE === '1')
+  if (shouldCaptureArtifacts) await mkdir(artifactDir!, { recursive: true })
+  const browserContext = await browser.newContext({ baseURL: server.address, timezoneId: 'America/Los_Angeles', viewport, hasTouch: viewport.width < 600 })
+  if (shouldCaptureArtifacts && process.env.BROWSER_TRACE !== '0') {
+    await browserContext.tracing.start({ screenshots: true, snapshots: true })
+  }
+  context.after(async () => {
+    if (shouldCaptureArtifacts && process.env.BROWSER_TRACE !== '0') {
+      await browserContext.tracing.stop({ path: join(artifactDir!, `booking-${viewport.width}x${viewport.height}.trace.zip`) })
+    }
+    await browserContext.close()
+    await browser.close()
+  })
+  const screenshot = async (name: string) => {
+    if (!shouldCaptureArtifacts || process.env.BROWSER_SCREENSHOTS === '0') return
+    await page.screenshot({ path: join(artifactDir!, name), fullPage: true })
+  }
+  const page = await browserContext.newPage()
   page.setDefaultTimeout(5000)
   const title = 'Консультация'
   const description = 'Подготовка к собеседованию'
@@ -87,9 +106,11 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
 
   await page.goto('/book')
+  await screenshot(`booking-${viewport.width}x${viewport.height}-01-catalog.png`)
   const type = page.getByRole('listitem').filter({ hasText: description })
   await type.getByRole('link', { name: `${title}, ${description}, 60 минут` }).press('Enter')
   await page.waitForURL(/\/book\/[^/]+$/)
+  await screenshot(`booking-${viewport.width}x${viewport.height}-02-calendar.png`)
   const timeUrl = page.url()
   await page.locator('[data-slot=calendar-grid]').waitFor()
   const day = page.locator('[data-slot=calendar-cell-trigger]:not([aria-disabled=true]):not([data-outside-view])').first()
@@ -101,6 +122,7 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
   await checkScrollLayout(page)
   await page.getByRole('button', { name: 'Продолжить' }).click()
   await page.waitForURL(`${timeUrl}/confirm`)
+  await screenshot(`booking-${viewport.width}x${viewport.height}-03-confirm.png`)
   await checkValidationLayout(page.locator('form'), page.getByRole('button', { name: 'Подтвердить бронирование' }), 2)
   await page.getByLabel('Имя', { exact: true }).fill(name)
   await page.getByLabel('Email', { exact: true }).fill(email)
@@ -130,6 +152,7 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
   assert.ok(await page.getByRole('button', { name: 'Подтверждаем бронирование…' }).isDisabled())
   release()
   await page.getByText('Встреча забронирована', { exact: true }).waitFor()
+  await screenshot(`booking-${viewport.width}x${viewport.height}-04-success.png`)
   await page.waitForURL('**/book')
   await page.goBack()
   await page.locator('[data-slot=calendar-grid]').waitFor()
