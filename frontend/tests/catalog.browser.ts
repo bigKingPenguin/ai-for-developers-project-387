@@ -102,7 +102,7 @@ test('каталог показывает пять скелетонов карт
   const browser = await chromium.launch()
   context.after(() => browser.close())
   const formats = [{ id: 'short', title: 'Встреча', description: 'Коротко', durationMinutes: 30 }]
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 640, height: 800 }, { width: 360, height: 800 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 640, height: 800 }, { width: 639, height: 800 }, { width: 360, height: 800 }]) {
     const page = await browser.newPage({ baseURL: server.address, viewport })
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
@@ -144,6 +144,45 @@ test('каталог показывает пять скелетонов карт
   }
 })
 
+test('скелетоны предстоящих встреч совпадают с карточками на промежуточных ширинах', async (context) => {
+  const server = await startServer()
+  context.after(server.close)
+  const browser = await chromium.launch()
+  context.after(() => browser.close())
+  const meetingType = { id: 'm', title: 'Консультация', description: 'Подготовка', durationMinutes: 30 }
+  const appointments = ['a', 'b'].map(id => ({
+    id, meetingType, topic: 'Тема встречи', purpose: 'Цель встречи',
+    date: '2026-12-22', start: '10:00', end: '10:30',
+    guestName: 'Анна', guestEmail: 'anna@example.org', isCurrent: false,
+  }))
+  const widths = [320, 359, 360, 480, 481, 500, 600, 639, 640, 768, 799, 800, 1440]
+  const loaded = await browser.newPage({ baseURL: server.address, viewport: { width: 1440, height: 900 } })
+  await loaded.route('**/api/appointments/upcoming', route => route.fulfill({ json: appointments }))
+  await loaded.goto('/manage/upcoming')
+  const cards = loaded.locator('main li [data-slot=card]')
+  await cards.first().waitFor()
+  const loadedShapes = new Map<number, Awaited<ReturnType<typeof boxShape>>>()
+  for (const width of widths) {
+    await loaded.setViewportSize({ width, height: 900 })
+    loadedShapes.set(width, await boxShape(cards.first()))
+  }
+  await loaded.close()
+
+  const loading = await browser.newPage({ baseURL: server.address, viewport: { width: 1440, height: 900 } })
+  await loading.route('**/api/appointments/upcoming', () => new Promise(() => {}))
+  await loading.goto('/manage/upcoming')
+  const skeleton = loading.locator('[data-slot=skeleton]')
+  await skeleton.first().waitFor()
+  for (const width of widths) {
+    await loading.setViewportSize({ width, height: 900 })
+    const shape = await boxShape(skeleton.first())
+    const loadedShape = loadedShapes.get(width)!
+    assert.equal(shape.width, loadedShape.width)
+    assert.ok(Math.abs(shape.height - loadedShape.height) < 1, `${width}px: ${shape.height} vs ${loadedShape.height}`)
+    assert.equal(shape.radius, loadedShape.radius)
+  }
+})
+
 test('предстоящие встречи показывают пять скелетонов карточек с формой и доступностью', async (context) => {
   const server = await startServer()
   context.after(server.close)
@@ -155,7 +194,7 @@ test('предстоящие встречи показывают пять ске
     date: '2026-12-22', start: '10:00', end: '10:30',
     guestName: 'Анна', guestEmail: 'anna@example.org', isCurrent: false,
   }))
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 900 }, { width: 640, height: 800 }, { width: 360, height: 800 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 900 }, { width: 640, height: 800 }, { width: 639, height: 800 }, { width: 360, height: 800 }]) {
     const page = await browser.newPage({ baseURL: server.address, viewport })
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })

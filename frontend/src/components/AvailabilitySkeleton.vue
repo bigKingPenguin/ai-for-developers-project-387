@@ -5,6 +5,28 @@ import SkeletonBlock from './SkeletonBlock.vue'
 
 <template>
   <LoadingState status="Загружается доступное время">
-    <SkeletonBlock class="h-[557.28px] min-[390px]:h-[537.28px] sm:h-[533.28px] md:h-[436.28px]" />
+    <SkeletonBlock class="availability-skeleton" />
   </LoadingState>
 </template>
+
+<style scoped>
+.availability-skeleton {
+  height: 557.28px;
+}
+
+@media (min-width: 382px) {
+  .availability-skeleton { height: 537.28px; }
+}
+
+@media (min-width: 460px) {
+  .availability-skeleton { height: 517.28px; }
+}
+
+@media (min-width: 640px) {
+  .availability-skeleton { height: 533.28px; }
+}
+
+@media (min-width: 768px) {
+  .availability-skeleton { height: 436.28px; }
+}
+</style>

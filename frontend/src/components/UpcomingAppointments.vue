@@ -30,7 +30,7 @@ function usableUpcoming(item: UpcomingAppointment | null) {
 <template>
   <section>
     <LoadingState v-if="state.status === 'loading'" status="Загружаются предстоящие встречи">
-      <SkeletonList item-class="h-[225px] min-[360px]:h-[197px] sm:h-[177px]" />
+      <SkeletonList item-class="h-[225px] min-[360px]:h-[197px] min-[481px]:h-[177px]" />
     </LoadingState>
     <div v-else-if="state.status === 'error'" class="list-state">
       <p role="alert">Не удалось загрузить предстоящие встречи</p>
