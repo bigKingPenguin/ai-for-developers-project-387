@@ -47,7 +47,7 @@ function submit() {
       <div id="email-error" class="field-feedback"><span v-if="errors.guestEmail" role="alert">{{ errors.guestEmail }}</span></div>
     </fieldset>
     <div v-if="result !== 'unknown'" class="mt-4 flex flex-wrap items-center justify-end gap-3 border-t pt-4">
-      <Button type="button" variant="ghost" :disabled="result === 'pending'" @click="emit('back')">Изменить дату и время</Button>
+      <Button type="button" variant="ghost" :disabled="result === 'pending'" @click="emit('back')">Изменить бронирование</Button>
       <Button type="submit" :disabled="result === 'pending'">{{ result === 'pending' ? 'Подтверждаем бронирование…' : 'Подтвердить бронирование' }}</Button>
     </div>
   </form>

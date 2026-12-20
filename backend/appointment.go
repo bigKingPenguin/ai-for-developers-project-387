@@ -120,9 +120,9 @@ func (c calendarAPI) CreateAppointment(ctx context.Context, req api.CreateAppoin
 		Id: uuid.NewString(), MeetingType: mt, Date: openapitypes.Date{Time: date}, Start: input.Start, End: end.Format("15:04"),
 		Topic: topic, GuestName: name, GuestEmail: email,
 	}
-	var storedPurpose any
+	var storedPurpose sql.NullString
 	if purpose != "" {
-		storedPurpose = purpose
+		storedPurpose = sql.NullString{String: purpose, Valid: true}
 		result.Purpose = &purpose
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO appointments (id, meeting_type_id, guest_name, guest_email, starts_at, ends_at, topic, purpose)

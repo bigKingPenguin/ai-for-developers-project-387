@@ -77,7 +77,7 @@ const messages: Record<string, Record<string, string>> = {
   },
   purpose: { invalid_type: 'Введите текст', too_long: 'Введите не более 250 символов' },
 }
-test.each(examples)('общий пример Go/Vue: $field, $input', async ({ field: name, input, value, code }) => {
+test.each(examples)('общий пример Go/Vue: контакты, $field, $input', async ({ field: name, input, value, code }) => {
   await openForm()
   fill('guestName', contacts.guestName)
   fill('guestEmail', contacts.guestEmail)
@@ -345,7 +345,7 @@ test('смена даты сохраняет введённые тему, цел
   await openForm('Начальная цель')
   fill('guestName', 'Ли')
   fill('guestEmail', 'a@example.org')
-  await click('Изменить дату и время')
+  await click('Изменить бронирование')
   expect(field('topic').value).toBe(defaultTopic)
   expect(field('purpose').value).toBe('Начальная цель')
   await click(days[1].date)

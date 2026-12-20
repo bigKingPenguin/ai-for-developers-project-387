@@ -292,7 +292,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 
       await slot.click()
       assert.notEqual((await appearance(slot)).backgroundColor, hover.backgroundColor)
       await page.getByRole('button', { name: 'Продолжить' }).click()
-      await page.getByRole('button', { name: 'Изменить дату и время' }).click()
+      await page.getByRole('button', { name: 'Изменить бронирование' }).click()
       assert.equal(await day.getAttribute('data-selected'), 'true')
       assert.equal(await page.getByLabel('Тема', { exact: true }).inputValue(), 'Проверка выбора')
       assert.equal(await page.getByLabel('Цель', { exact: true }).inputValue(), 'Проверка цели')
