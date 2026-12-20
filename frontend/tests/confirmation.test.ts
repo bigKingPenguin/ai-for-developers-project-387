@@ -341,6 +341,21 @@ test.each(['та же дата', 'другая дата', 'пустое окно
   }
   expect(sdk.createAppointment).toHaveBeenCalledTimes(1)
 })
+test('при конфликте слота во время повторной загрузки доступности виден скелетон блока', async () => {
+  await review('Цель при конфликте')
+  let resolveAvailability!: (value: unknown) => void
+  sdk.getMeetingTypeAvailability.mockReturnValueOnce(new Promise(done => { resolveAvailability = done }))
+  sdk.createAppointment.mockResolvedValueOnce(failure(409, { code: 'slot_unavailable' }))
+  await click(confirm)
+  await vi.waitFor(() => expect(location.pathname).toBe('/book/m'))
+  await vi.waitFor(() => expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(1))
+  expect(document.querySelector('main [aria-busy=true] [role=status]')?.textContent).toContain('Загружается доступное время')
+  expect(text()).not.toContain('Загружаем доступное время…')
+  resolveAvailability(success({ days }))
+  await vi.waitFor(() => expect(button('11:00')).toBeDefined())
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
+})
+
 test('смена даты сохраняет введённые тему, цель и контакты и требует нового выбора времени', async () => {
   await openForm('Начальная цель')
   fill('guestName', 'Ли')

@@ -12,6 +12,8 @@ import GuestContactForm from './GuestContactForm.vue'
 import BookingDetailsForm from './BookingDetailsForm.vue'
 import MeetingTypeInfo from './MeetingTypeInfo.vue'
 import MeetingInterval from './MeetingInterval.vue'
+import LoadingState from './LoadingState.vue'
+import SkeletonBlock from './SkeletonBlock.vue'
 import { appointmentRecovery, usableAppointment } from '../lib/appointmentResult'
 import type { Contacts, ContactErrors } from '../lib/guestContacts'
 import { normalizeDetails, validateDetails, type BookingDetails, type DetailErrors } from '../lib/appointmentDetails'
@@ -177,7 +179,9 @@ onMounted(load)
     </Card>
     <template v-if="!confirming">
       <BookingDetailsForm v-model="details" v-model:errors="detailErrors" />
-      <p v-if="state.status === 'loading'" role="status" class="list-state">Загружаем доступное время…</p>
+      <LoadingState v-if="state.status === 'loading'" status="Загружается доступное время">
+        <SkeletonBlock class="h-[557.28px] md:h-[436.28px]" />
+      </LoadingState>
       <div v-else-if="state.status === 'error'" class="list-state">
         <p role="alert">Не удалось загрузить доступное время</p>
         <Button variant="outline" @click="load">Попробовать снова</Button>

@@ -209,6 +209,51 @@ test('гость отличает загрузку от пустого ката�
   expect(text()).toContain('Пока нет форматов встреч')
 })
 
+test('страница формата показывает один скелетон блока при последовательной загрузке каталога и доступности', async () => {
+  let resolveList!: (value: unknown) => void
+  let resolveAvailability!: (value: unknown) => void
+  list.mockReturnValueOnce(new Promise(done => { resolveList = done }))
+  availability.mockReturnValueOnce(new Promise(done => { resolveAvailability = done }))
+  history.replaceState(null, '', '/book/z')
+  document.body.innerHTML = '<div id="app"></div>'
+  app = createApp(App)
+  app.mount('#app')
+  const skeletons = () => [...document.querySelectorAll('main [data-slot=skeleton]')]
+  const status = () => document.querySelector('main [aria-busy=true] [role=status]')
+  expect(skeletons()).toHaveLength(1)
+  const shape = skeletons()[0].className
+  expect(status()?.textContent).toContain('Загружается доступное время')
+  expect(status()?.classList.contains('sr-only')).toBe(true)
+  expect(skeletons()[0].getAttribute('aria-hidden')).toBe('true')
+  expect(text()).not.toContain('Загружаем форматы встреч…')
+  expect(text()).not.toContain('Загружаем доступное время…')
+  resolveList(success(types))
+  await vi.waitFor(() => expect(availability).toHaveBeenCalledTimes(1))
+  expect(skeletons()).toHaveLength(1)
+  expect(skeletons()[0].className).toBe(shape)
+  expect(status()?.textContent).toContain('Загружается доступное время')
+  resolveAvailability(success({ days }))
+  await vi.waitFor(() => expect(button('2026-12-14')).toBeDefined())
+  expect(skeletons()).toHaveLength(0)
+  expect(document.querySelector('main [aria-busy=true]')).toBeNull()
+})
+
+test('после ошибки доступности повтор показывает скелетон блока выбора даты и времени', async () => {
+  availability.mockRejectedValueOnce(new Error('offline'))
+  let resolveAvailability!: (value: unknown) => void
+  availability.mockReturnValueOnce(new Promise(done => { resolveAvailability = done }))
+  await selectSecondType()
+  await vi.waitFor(() => expect(text()).toContain('Не удалось загрузить доступное время'))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
+  button('Попробовать снова').click()
+  await vi.waitFor(() => expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(1))
+  expect(document.querySelector('main [aria-busy=true] [role=status]')?.textContent).toContain('Загружается доступное время')
+  expect(text()).not.toContain('Загружаем доступное время…')
+  resolveAvailability(success({ days }))
+  await vi.waitFor(() => expect(button('2026-12-14')).toBeDefined())
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
+})
+
 test('после ошибки каталога повтор снова показывает пять скелетонов', async () => {
   list.mockRejectedValueOnce(new Error('Сервис недоступен'))
   let resolve!: (value: unknown) => void

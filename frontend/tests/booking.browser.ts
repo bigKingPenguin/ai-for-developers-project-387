@@ -385,3 +385,78 @@ test('изменение темы и цели после возврата чер
   assert.equal(body?.topic, 'Новая тема')
   assert.equal('purpose' in body!, false)
 })
+
+test('блок выбора даты и времени показывает один адаптивный скелетон без пульсации при reduced motion', async (context) => {
+  const server = await startServer()
+  context.after(server.close)
+  const browser = await chromium.launch()
+  context.after(() => browser.close())
+  const days = Array.from({ length: 14 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 11, 14 + i)).toISOString().slice(0, 10),
+    slots: i === 0 ? [{ start: '11:00', end: '11:30' }] : [],
+  }))
+  const seedPage = await browser.newPage({ baseURL: server.address })
+  const created = await seedPage.request.post('/api/meeting-types', {
+    data: { title: 'Консультация', description: 'Пробный формат', durationMinutes: 30 },
+  })
+  assert.equal(created.status(), 201)
+  const { id } = await created.json()
+  await seedPage.close()
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 }]) {
+    const page = await browser.newPage({ baseURL: server.address, viewport })
+    let releaseCatalog!: () => void
+    let releaseAvailability!: () => void
+    const catalogGate = new Promise<void>(resolve => { releaseCatalog = resolve })
+    const availabilityGate = new Promise<void>(resolve => { releaseAvailability = resolve })
+    await page.route('**/api/meeting-types', async route => {
+      await catalogGate
+      await route.continue()
+    })
+    await page.route('**/availability', async route => {
+      await availabilityGate
+      await route.fulfill({ json: { days } })
+    })
+    await page.goto(`/book/${id}`)
+    const skeleton = page.locator('[data-slot=skeleton]')
+    await skeleton.first().waitFor()
+    const measure = async () => skeleton.evaluateAll(nodes => nodes.map(el => {
+      const rect = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      return { width: rect.width, height: rect.height, radius: style.borderRadius, className: el.className, animation: style.animationName }
+    }))
+    const loading = await measure()
+    assert.equal(loading.length, 1)
+    assert.equal(await page.locator('[aria-busy=true] [role=status]').evaluate(el => el.classList.contains('sr-only')), true)
+    assert.equal(await page.getByText('Загружаем форматы встреч…').count(), 0)
+    assert.equal(await page.getByText('Загружаем доступное время…').count(), 0)
+    assert.notEqual(loading[0].animation, 'none')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    assert.equal(await skeleton.first().evaluate(el => getComputedStyle(el).animationName), 'none')
+    const reduced = await measure()
+    assert.equal(reduced[0].width, loading[0].width)
+    assert.equal(reduced[0].height, loading[0].height)
+    releaseCatalog()
+    await page.getByLabel('Тема', { exact: true }).waitFor()
+    await page.waitForFunction(() => document.querySelectorAll('[data-slot=skeleton]').length === 1 &&
+      document.querySelector('[aria-busy=true] [role=status]')?.textContent?.includes('доступное время'))
+    const sequential = await measure()
+    assert.equal(sequential[0].className, loading[0].className)
+    assert.equal(sequential[0].height, loading[0].height)
+    releaseAvailability()
+    const card = page.locator('main [data-slot=card]').last()
+    await page.getByRole('heading', { name: 'Выберите дату' }).waitFor()
+    await card.waitFor()
+    const loaded = await card.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return { width: rect.width, height: rect.height, radius: getComputedStyle(el).borderRadius }
+    })
+    assert.equal(loaded.width, loading[0].width)
+    assert.ok(Math.abs(loaded.height - loading[0].height) < 1)
+    assert.equal(loaded.radius, loading[0].radius)
+    assert.equal(await page.locator('[data-slot=skeleton]').count(), 0)
+    assert.equal(await page.locator('[aria-busy=true]').count(), 0)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    await page.close()
+  }
+})
