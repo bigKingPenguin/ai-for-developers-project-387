@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"log"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 func (c calendarAPI) ListUpcomingAppointments(ctx context.Context, _ api.ListUpcomingAppointmentsRequestObject) (api.ListUpcomingAppointmentsResponseObject, error) {
 	now := c.now().Unix()
 	rows, err := c.db.QueryContext(ctx, `SELECT a.id, m.id, m.title, m.description, m.duration_minutes,
-		a.guest_name, a.guest_email, a.starts_at, a.ends_at
+		a.topic, a.purpose, a.guest_name, a.guest_email, a.starts_at, a.ends_at
 		FROM appointments a JOIN meeting_types m ON m.id = a.meeting_type_id
 		WHERE a.ends_at > ? ORDER BY a.starts_at`, now)
 	if err != nil {
@@ -21,11 +22,15 @@ func (c calendarAPI) ListUpcomingAppointments(ctx context.Context, _ api.ListUpc
 	result := api.ListUpcomingAppointments200JSONResponse{}
 	for rows.Next() {
 		var item api.UpcomingAppointment
+		var purpose sql.NullString
 		var start, end int64
 		mt := &item.MeetingType
 		if err := rows.Scan(&item.Id, &mt.Id, &mt.Title, &mt.Description, &mt.DurationMinutes,
-			&item.GuestName, &item.GuestEmail, &start, &end); err != nil {
+			&item.Topic, &purpose, &item.GuestName, &item.GuestEmail, &start, &end); err != nil {
 			return upcomingFailure(err), nil
+		}
+		if purpose.Valid {
+			item.Purpose = &purpose.String
 		}
 		localStart := time.Unix(start, 0).In(moscow)
 		item.Date.Time = localStart

@@ -158,7 +158,7 @@
   border-color: transparent;
 }
 [data-sonner-toast][data-styled=true][data-type=error] { background: #b91c1c; }
-[data-sonner-toast][data-styled=true] [data-description] { color: inherit; }
+[data-sonner-toast][data-styled=true] [data-description] { color: inherit; white-space: pre-wrap; }
 
 input[data-slot=input]:is(:autofill, :-webkit-autofill) {
   -webkit-text-fill-color: var(--foreground);

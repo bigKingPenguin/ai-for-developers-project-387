@@ -53,14 +53,27 @@ func initializeCalendar(db *sql.DB) error {
 		duration_minutes INTEGER NOT NULL CHECK (duration_minutes IN (15, 30, 60)),
 		created_at INTEGER NOT NULL,
 		UNIQUE (title_key, description_key, duration_minutes)
-	);
-	CREATE TABLE IF NOT EXISTS appointments (
-		id TEXT PRIMARY KEY NOT NULL CHECK (length(id) > 0),
-		meeting_type_id TEXT NOT NULL REFERENCES meeting_types(id),
-		guest_name TEXT NOT NULL, guest_email TEXT NOT NULL,
-		starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL CHECK (ends_at > starts_at)
-	) STRICT`)
+	)`)
 	if err != nil {
+		return err
+	}
+	var appointmentsExist bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'appointments')`).Scan(&appointmentsExist); err != nil {
+		return err
+	}
+	if !appointmentsExist {
+		_, err = tx.Exec(`CREATE TABLE appointments (
+			id TEXT PRIMARY KEY NOT NULL CHECK (length(id) > 0),
+			meeting_type_id TEXT NOT NULL REFERENCES meeting_types(id),
+			topic TEXT NOT NULL,
+			purpose TEXT,
+			guest_name TEXT NOT NULL, guest_email TEXT NOT NULL,
+			starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL CHECK (ends_at > starts_at)
+		) STRICT`)
+		if err != nil {
+			return err
+		}
+	} else if err := migrateAppointments(tx); err != nil {
 		return err
 	}
 	if newSchema {
@@ -75,6 +88,55 @@ func initializeCalendar(db *sql.DB) error {
 		}
 	}
 	return tx.Commit()
+}
+
+func appointmentColumns(tx *sql.Tx) (map[string]bool, error) {
+	rows, err := tx.Query(`PRAGMA table_info(appointments)`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	columns := map[string]bool{}
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, columnType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &pk); err != nil {
+			return nil, err
+		}
+		columns[name] = true
+	}
+	return columns, rows.Err()
+}
+
+func migrateAppointments(tx *sql.Tx) error {
+	columns, err := appointmentColumns(tx)
+	if err != nil {
+		return err
+	}
+	if !columns["topic"] {
+		_, err = tx.Exec(`DROP TABLE IF EXISTS appointments_migrated;
+			CREATE TABLE appointments_migrated (
+				id TEXT PRIMARY KEY NOT NULL CHECK (length(id) > 0),
+				meeting_type_id TEXT NOT NULL REFERENCES meeting_types(id),
+				topic TEXT NOT NULL,
+				purpose TEXT,
+				guest_name TEXT NOT NULL, guest_email TEXT NOT NULL,
+				starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL CHECK (ends_at > starts_at)
+			) STRICT;
+			INSERT INTO appointments_migrated (id, meeting_type_id, topic, purpose, guest_name, guest_email, starts_at, ends_at)
+			SELECT a.id, a.meeting_type_id, COALESCE(m.title, ''), m.description, a.guest_name, a.guest_email, a.starts_at, a.ends_at
+			FROM appointments a LEFT JOIN meeting_types m ON m.id = a.meeting_type_id;
+			DROP TABLE appointments;
+			ALTER TABLE appointments_migrated RENAME TO appointments`)
+		return err
+	}
+	if !columns["purpose"] {
+		_, err = tx.Exec(`ALTER TABLE appointments ADD COLUMN purpose TEXT;
+			UPDATE appointments
+			SET purpose = (SELECT description FROM meeting_types WHERE meeting_types.id = appointments.meeting_type_id)`)
+	}
+	return err
 }
 
 func calendarDSN(absolute string) string {

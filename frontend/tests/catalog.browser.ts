@@ -68,6 +68,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 
     await page.route('/api/meeting-types', route => route.fulfill({ json: formats }))
     await page.route('/api/appointments/upcoming', route => route.fulfill({ json: formats.map(meetingType => ({
       id: meetingType.id, meetingType, date: '2026-12-10', start: '10:00', end: '10:30',
+      topic: 'Обсуждение проекта',
       guestName: 'Тестовый Гость', guestEmail: 'guest@example.org', isCurrent: false,
     })) }))
     for (const path of ['/book', '/manage']) {

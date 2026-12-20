@@ -168,7 +168,7 @@ type lockResponse struct {
 }
 
 func (f *lockFixture) lockPost(date string) lockResponse {
-	body := fmt.Sprintf(`{"meetingTypeId":"half","date":%q,"start":"10:00","guestName":"Тест","guestEmail":"guest@example.org"}`, date)
+	body := fmt.Sprintf(`{"meetingTypeId":"half","date":%q,"start":"10:00","topic":"Обсуждение","guestName":"Тест","guestEmail":"guest@example.org"}`, date)
 	resp, err := f.server.Client().Post(f.server.URL+"/api/appointments", "application/json", strings.NewReader(body))
 	if err != nil {
 		return lockResponse{err: err}
