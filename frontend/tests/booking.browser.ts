@@ -52,7 +52,7 @@ async function bookingJourney(context: TestContext, viewport: { width: number, h
     await browser.close()
   })
   const screenshot = async (name: string) => {
-    if (!shouldCaptureArtifacts || process.env.BROWSER_SCREENSHOTS === '0') return
+    if (!shouldCaptureArtifacts || process.env.BROWSER_SCREENSHOTS !== '1') return
     await page.screenshot({ path: join(artifactDir!, name), fullPage: true })
   }
   const page = await browserContext.newPage()
