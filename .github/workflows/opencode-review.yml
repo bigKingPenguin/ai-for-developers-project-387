@@ -93,6 +93,26 @@ jobs:
             clean_url="${clean_url%%\?*}"
             echo "## $url" >> .opencode-review-input/linked-sources.md
 
+            if [[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/(issues|pull)/([0-9]+)#issuecomment-([0-9]+)$ ]]; then
+              owner="${BASH_REMATCH[1]}"
+              repo="${BASH_REMATCH[2]}"
+              comment_id="${BASH_REMATCH[5]}"
+              if gh api "repos/$owner/$repo/issues/comments/$comment_id" --jq '{url: .html_url, user: .user.login, created_at, updated_at, body}' > "$RUNNER_TEMP/linked-source.json"; then
+                {
+                  echo '- kind: issue_comment'
+                  echo "- source: issuecomment_fragment"
+                  jq -r 'to_entries[] | "- \(.key): \(.value // "")"' "$RUNNER_TEMP/linked-source.json"
+                  echo
+                } >> .opencode-review-input/linked-sources.md
+              else
+                echo "- kind: issue_comment" >> .opencode-review-input/linked-sources.md
+                echo "- source: issuecomment_fragment" >> .opencode-review-input/linked-sources.md
+                echo "- fetch_error: failed" >> .opencode-review-input/linked-sources.md
+                echo >> .opencode-review-input/linked-sources.md
+              fi
+              continue
+            fi
+
             if [[ "$clean_url" =~ ^https://github\.com/([^/]+)/([^/]+)/issues/comments/([0-9]+)$ ]]; then
               owner="${BASH_REMATCH[1]}"
               repo="${BASH_REMATCH[2]}"

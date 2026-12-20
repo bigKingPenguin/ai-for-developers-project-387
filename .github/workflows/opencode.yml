@@ -44,6 +44,7 @@ jobs:
               is_fork: "false",
               head_sha: process.env.GITHUB_SHA,
               review_comment_id: "",
+              review_thread_root_id: "",
               review_context: "",
             }
 
@@ -64,9 +65,13 @@ jobs:
               output.is_pr = "true"
               output.is_fork = String(payload.pull_request.head.repo.full_name !== payload.repository.full_name)
               output.head_sha = payload.pull_request.head.sha
-              output.review_comment_id = String(payload.comment?.id ?? "")
+              const commentId = payload.comment?.id ?? null
+              const rootCommentId = payload.comment?.in_reply_to_id ?? commentId
+              output.review_comment_id = String(commentId ?? "")
+              output.review_thread_root_id = String(rootCommentId ?? "")
               output.review_context = JSON.stringify({
                 id: payload.comment?.id ?? null,
+                thread_root_id: rootCommentId,
                 path: payload.comment?.path ?? null,
                 line: payload.comment?.line ?? null,
                 side: payload.comment?.side ?? null,
@@ -305,11 +310,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NUMBER: ${{ steps.context.outputs.number }}
+          REVIEW_THREAD_ROOT_ID: ${{ steps.context.outputs.review_thread_root_id }}
           REVIEW_COMMENT_ID: ${{ steps.context.outputs.review_comment_id }}
         run: |
           set -euo pipefail
-          if [ -n "$REVIEW_COMMENT_ID" ]; then
-            gh api "repos/$GITHUB_REPOSITORY/pulls/comments/$REVIEW_COMMENT_ID/replies" \
+          if [ -n "$REVIEW_THREAD_ROOT_ID" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/comments/$REVIEW_THREAD_ROOT_ID/replies" \
+              -f body="$(cat "$RUNNER_TEMP/opencode-agent-reply.md")" > /dev/null
+          elif [ -n "$REVIEW_COMMENT_ID" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/comments/$REVIEW_COMMENT_ID/replies" \
               -f body="$(cat "$RUNNER_TEMP/opencode-agent-reply.md")" > /dev/null
           else
             gh issue comment "$NUMBER" --body-file "$RUNNER_TEMP/opencode-agent-reply.md"
