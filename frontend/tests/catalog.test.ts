@@ -22,7 +22,8 @@ test('прямая ссылка на подтверждение без черн�
   app = createApp(App)
   app.mount('#app')
   expect(location.pathname).toBe('/book/m')
-  expect(document.querySelector('h1')?.textContent).toBe('Выберите дату и время')
+  expect(document.querySelector('h1')?.textContent).toBe('Бронирование')
+  expect(document.title).toBe('Бронирование — By Appointment Only')
   await vi.waitFor(() => expect(document.querySelector('[role=alert]')?.textContent).toBe('Не удалось загрузить форматы встреч'))
 })
 

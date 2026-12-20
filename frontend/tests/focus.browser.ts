@@ -18,13 +18,20 @@ test('Tab последовательно выделяет ссылки и кно
   context.after(() => browser.close())
   const page = await browser.newPage({ baseURL: server.address })
 
+  const created = await page.request.post('/api/meeting-types', {
+    data: { title: 'Встреча для фокуса', description: 'Проверка порядка обхода', durationMinutes: 30 },
+  })
+  assert.equal(created.status(), 201)
+  const { id } = await created.json()
   const header = ['By Appointment Only', 'Бронирование', 'Управление']
-  for (const [path, labels] of [
-    ['/', ['Забронировать встречу']],
-    ['/book', ['На главную']],
-    ['/manage', ['На главную', 'Форматы встреч', 'Предстоящие встречи', 'Создать формат']],
+  for (const [path, title, labels] of [
+    ['/', 'By Appointment Only', ['Забронировать встречу']],
+    ['/book', 'Забронировать встречу', ['На главную']],
+    [`/book/${id}`, 'Бронирование', ['К форматам встреч']],
+    ['/manage', 'Управление встречами', ['На главную', 'Форматы встреч', 'Предстоящие встречи', 'Создать формат']],
   ] as const) {
     await page.goto(path)
+    assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), title, path)
     for (const label of [...header, ...labels]) {
       const byName = { name: label, exact: true }
       const control = page.getByRole('link', byName).or(page.getByRole('button', byName))
