@@ -121,67 +121,38 @@ docker run -d --name bao -e PORT=9090 -p 127.0.0.1:9090:9090 \
 
 ## OpenCode в GitHub Actions
 
-Workflow `.github/workflows/opencode.yml` запускает агента по новым комментариям:
+Workflow `.github/workflows/opencode.yml` — интерактивная реализация по комментариям:
 
-- `/opencode …`
-- `/oc …`
+- события: `issue_comment.created`, `pull_request_review_comment.created`;
+- команды: `/oc …` и `/opencode …`;
+- запуск только для доверенного автора `bigKingPenguin`, комментарии ботов игнорируются;
+- PR из fork не запускают модель и не получают секреты;
+- фиксированные параметры: OpenCode CLI `2.5.1`, модель `opencode/deepseek-v4.1-flash`, флаги `--standalone --auto --archived`, `job timeout` `35m`, `CLI timeout` `900s`;
+- перед запуском готовится окружение через `mise` (`mise trust`, `mise install --locked`, `mise run deps`) и подключаются проектные скиллы из `.agents/skills`;
+- токены разделены: `GITHUB_TOKEN` — комментарии/Issues, `AGENT_GITHUB_TOKEN` — checkout, push и создание PR.
 
-Поддерживаются комментарии в Issue, в обсуждении PR и к строкам diff (`pull_request_review_comment`). Запуск разрешён только для доверенного логина `bigKingPenguin`; комментарии ботов игнорируются.
-Для команды из `pull_request_review_comment` ответ публикуется в тот же тред review-комментария.
+Бюджет интерактивных запусков в PR: максимум `3` попытки на PR (общий счётчик для `issue_comment` в PR и `pull_request_review_comment`, включая re-run, cancel и timeout). Проверка лимита выполняется до вызова модели по истории Actions. При исчерпании публикуется технический комментарий со статусом «Нужен человек», причиной `limit_exhausted`, `head_sha` и ссылкой на run.
 
-Параметры выполнения зафиксированы:
+Технические причины завершения интерактивного запуска: `timeout`, `infra`, `agent_failed`. Для PR они публикуются отдельным техническим комментарием (без запуска модели) и workflow завершается ошибкой.
 
-- OpenCode CLI `2.5.1`
-- Node.js `24`
-- модель `opencode/deepseek-v4.1-flash`
-- флаги `--standalone --archived --auto`
-- интерактивный тайм-аут агента `900s`, общий `job timeout` — `35m`
-- перед запуском агента workflow готовит окружение через `mise` (`mise trust`, `mise install --locked`, `mise run deps`) и проверяет доступность Node, Go и OpenCode CLI.
+Workflow `.github/workflows/opencode-review.yml` — независимое авторевью PR:
 
-Разделение токенов:
+- событие: `pull_request` (`opened`, `synchronize`, `reopened`, `ready_for_review`);
+- запуск только для PR из веток этого репозитория, не в Draft, и только для доверенного автора;
+- устаревшие ревью отменяются через `concurrency` (`cancel-in-progress: true`);
+- ревьюер работает только на чтение (`persist-credentials: false`, запрет правок и произвольного shell);
+- агент читает `AGENTS.md`, `REVIEW.md`, описание PR, diff, связанные требования/тикеты, предыдущие замечания и статусы CI;
+- публикуется один итоговый Markdown-комментарий в PR через `gh pr comment`.
 
-- `GH_TOKEN=${{ secrets.GITHUB_TOKEN }}` — публикация комментариев и работа с Issue/PR через GitHub API.
-- `actions/checkout` использует `secrets.AGENT_GITHUB_TOKEN` — push в ветки.
-- если агент создаёт PR через `gh`, он временно переопределяет `GH_TOKEN` на `AGENT_GITHUB_TOKEN` для этой команды.
-- независимый ревьюер в `.github/workflows/opencode-review.yml` **не получает** `AGENT_GITHUB_TOKEN`.
+Workflow `.github/workflows/pr-browser-check.yml` — независимая браузерная проверка PR:
 
-Защита от недоверенного кода:
+- запускается на точном `pull_request.head.sha`, проверяет совпадение `git rev-parse HEAD`;
+- не использует ключ модели;
+- запускает существующий сценарий `mise run test:booking` (основной и соседний пользовательские пути);
+- сохраняет артефакт с фактическим SHA, результатом проверки, логом и Playwright trace (включая успешные прогоны);
+- при падении теста или отсутствии trace в успешном прогоне job завершается ошибкой.
 
-- для PR из fork агент не запускается даже при комментарии доверенного автора;
-- workflow публикует безопасное уведомление и не передаёт секреты в выполнение.
-
-Бюджет интерактивных команд в PR:
-
-- не более `3` попыток на конкретный PR;
-- бюджет проверяется до вызова модели и хранится в истории запусков Actions (агент не может его редактировать);
-- идентификация допустимых запусков выполняется по метаданным `run-name` в `display_title` (`event`, `target`, `cmd`, `trusted`) с точным совпадением `target=pr:N`;
-- учитываются `re-run`, `cancelled` и `timed_out` попытки;
-- считаются только доверенные команды в контексте этого PR (`issue_comment` на PR и `pull_request_review_comment`);
-- вызовы в обычных issue и независимое авторевью бюджет PR не расходуют;
-- при исчерпании лимита публикуется отдельный статус «Нужен человек» с `reason=limit_exhausted`, `head_sha`, ссылкой на run и текущим бюджетом;
-- при техническом отказе публикуется fallback-статус с `reason` (`timeout`, `infra`, `agent_failed`), `head_sha`, ссылкой на run и бюджетом.
-
-Диагностика интерактивного запуска выводится в лог job в безопасном виде (timestamp, тип события, инструмент, статус, длительность, retry/wait, exit code CLI) без публикации сырого JSONL, аргументов инструментов и stderr.
-
-Workflow `.github/workflows/opencode-review.yml` выполняет независимое авторевью на `pull_request`:
-
-- ревью запускается только для PR, где head-ветка принадлежит этому же репозиторию;
-- для автора действует фильтр доверенного логина `bigKingPenguin`;
-- `concurrency` настроен с `cancel-in-progress: true`, чтобы отменять устаревшие ревью;
-- ревьюер использует минимальные права, `persist-credentials: false`, отдельную сессию OpenCode (`--agent plan`) и вывод в `--format json`;
-- в `OPENCODE_CONFIG_CONTENT` запрещены `edit`, `question` и произвольный `shell`, оставлен только ограниченный набор read-only команд (`gh`/`git`) для проверки PR и CI;
-- агент читает `AGENTS.md`, `REVIEW.md`, описание PR, diff, связанные источники (включая `#N` и полные GitHub URL), а также предыдущие замечания и ответы;
-- из JSONL берётся последний текстовый ответ модели; при пустом результате или ошибке шаг завершается ошибкой;
-- публикуется один Markdown-комментарий через `gh pr comment` c `head_sha` и ссылкой на run.
-
-Workflow `.github/workflows/pr-browser-check.yml` выполняет независимую браузерную проверку:
-
-- запускается на точном `pull_request.head.sha`;
-- проверяет соответствие `git rev-parse HEAD` ожидаемому `head.sha` перед прогоном;
-- не использует `OPENCODE_API_KEY` и другие модельные секреты;
-- переиспользует существующий browser-тест бронирования (`mise run test:booking`) с реальным сервером и SQLite через `testServer.ts`;
-- trace/скриншоты для артефактов включаются опционально через переменные окружения теста (`BROWSER_CAPTURE`, `BROWSER_ARTIFACT_DIR`);
-- всегда публикует артефакт с `head SHA`, логом теста, metadata и собранными trace/скриншотами, в том числе при успешном прогоне.
+Где смотреть результаты: ответ интерактивного агента — в комментариях Issue/PR, итог авторевью — в комментарии PR, логи и артефакты браузерной проверки — во вкладке **Actions** соответствующего запуска.
 
 Workflow `.github/workflows/opencode-triage.yml` выполняет автотриаж новых Issue (`issues.opened`) через скилл `triage`.
 

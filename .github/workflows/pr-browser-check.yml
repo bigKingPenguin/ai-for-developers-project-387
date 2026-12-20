@@ -41,49 +41,30 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts/browser
           actual_sha="$(git rev-parse HEAD)"
-          printf '%s\n' "$EXPECTED_SHA" > artifacts/browser/expected-sha.txt
-          printf '%s\n' "$actual_sha" > artifacts/browser/actual-sha.txt
           if [ "$actual_sha" != "$EXPECTED_SHA" ]; then
             echo "SHA mismatch: expected $EXPECTED_SHA, got $actual_sha"
             exit 1
           fi
+          {
+            echo "expected_sha=$EXPECTED_SHA"
+            echo "actual_sha=$actual_sha"
+          } > artifacts/browser/check.txt
 
-      - name: Run booking browser test with artifact capture
+      - name: Run booking browser test
         id: booking
         env:
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BROWSER_CAPTURE: '1'
           BROWSER_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/browser
         run: |
           set +e
-          mkdir -p artifacts/browser
-          printf '%s\n' "$PR_HEAD_SHA" > artifacts/browser/head-sha.txt
-          mise run test:booking 2>&1 | tee artifacts/browser/test-booking.log
-          status=${PIPESTATUS[0]}
+          mise run test:booking > artifacts/browser/test-booking.log 2>&1
+          status=$?
           if [ "$status" -eq 0 ]; then
-            echo "passed" > artifacts/browser/result.txt
+            echo "result=passed" >> artifacts/browser/check.txt
           else
-            echo "failed" > artifacts/browser/result.txt
+            echo "result=failed" >> artifacts/browser/check.txt
           fi
           echo "exit_code=$status" >> "$GITHUB_OUTPUT"
-
-      - name: Add artifact metadata
-        if: always()
-        env:
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          traces=$(find artifacts/browser -maxdepth 1 -name '*.trace.zip' -type f -print | wc -l | tr -d ' ')
-          screenshots=$(find artifacts/browser -maxdepth 1 -name '*.png' -type f -print | wc -l | tr -d ' ')
-          cat > artifacts/browser/metadata.json <<EOF
-          {
-            "headSha": "$PR_HEAD_SHA",
-            "capturedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-            "scenario": "booking.browser.ts",
-            "traceCount": $traces,
-            "screenshotCount": $screenshots
-          }
-          EOF
 
       - name: Validate evidence artifacts
         id: evidence
@@ -93,19 +74,10 @@ jobs:
         run: |
           set -euo pipefail
           trace_nonempty=$(find artifacts/browser -maxdepth 1 -name '*.trace.zip' -type f -size +0c -print | wc -l | tr -d ' ')
-          screenshot_nonempty=$(find artifacts/browser -maxdepth 1 -name '*.png' -type f -size +0c -print | wc -l | tr -d ' ')
-          echo "trace_nonempty=$trace_nonempty" >> "$GITHUB_OUTPUT"
-          echo "screenshot_nonempty=$screenshot_nonempty" >> "$GITHUB_OUTPUT"
-          if [ "${BOOKING_EXIT_CODE:-1}" = "0" ] && [ "$trace_nonempty" -eq 0 ] && [ "$screenshot_nonempty" -eq 0 ]; then
-            echo "No non-empty trace or screenshot artifacts were captured for a successful browser run."
+          if [ "${BOOKING_EXIT_CODE:-1}" = "0" ] && [ "$trace_nonempty" -eq 0 ]; then
+            echo "No non-empty Playwright trace captured for successful run."
             exit 1
           fi
-
-      - name: Show diagnostics on failure
-        if: failure() || steps.booking.outputs.exit_code != '0' || steps.evidence.outcome != 'success'
-        run: |
-          echo "Booking browser test failed. Log tail:"
-          tail -n 120 artifacts/browser/test-booking.log || true
 
       - name: Upload browser artifacts
         if: always()
@@ -116,6 +88,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Fail if browser test failed
+      - name: Fail if browser check failed
         if: steps.booking.outputs.exit_code != '0' || steps.evidence.outcome != 'success'
         run: exit 1
