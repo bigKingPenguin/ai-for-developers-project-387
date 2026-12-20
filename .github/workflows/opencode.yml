@@ -319,6 +319,7 @@ jobs:
           import os
           import re
           import sys
+          from datetime import datetime, timezone
 
           SECRET_ENV_KEYS = ("OPENCODE_API_KEY", "GH_TOKEN", "AGENT_GITHUB_TOKEN")
 
@@ -344,6 +345,35 @@ jobs:
                   return value
               return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
+          def iso_ms(epoch_ms):
+              if not isinstance(epoch_ms, (int, float)):
+                  return ""
+              dt = datetime.fromtimestamp(epoch_ms / 1000.0, tz=timezone.utc)
+              return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+          def duration_ms(start, end):
+              if not isinstance(start, (int, float)) or not isinstance(end, (int, float)):
+                  return None
+              d = int(end - start)
+              return d if d >= 0 else None
+
+          def input_summary(tool_name, input_payload):
+              if not isinstance(input_payload, dict):
+                  return ""
+              keys = sorted([str(k) for k in input_payload.keys()])
+              info = [f"keys={','.join(keys)}" if keys else "keys=-"]
+              # Do not print arbitrary argument content.
+              if tool_name in ("shell", "bash", "sh"):
+                  command = input_payload.get("command")
+                  if isinstance(command, str):
+                      cmd = command.strip().split()
+                      if cmd:
+                          info.append(f"exec={cmd[0]}")
+              if tool_name == "read":
+                  if "path" in input_payload:
+                      info.append("path=<redacted>")
+              return " ".join(info)
+
           def emit(line: str):
               line = redact(line.rstrip("\n"))
               if line:
@@ -358,14 +388,37 @@ jobs:
               except Exception:
                   continue
               event_type = to_text(event.get("type")).lower()
+              ts = event.get("timestamp")
+              ts_iso = iso_ms(ts)
+              ts_prefix = f"[{ts_iso}] " if ts_iso else ""
+              part = event.get("part") if isinstance(event.get("part"), dict) else {}
 
-              if "tool" in event_type or "tool" in event or "tool_name" in event:
-                  name = to_text(((event.get("tool") or {}).get("name") if isinstance(event.get("tool"), dict) else event.get("tool")) or event.get("tool_name") or event.get("name"))
-                  payload = event.get("input") or event.get("args") or event.get("parameters") or event.get("arguments")
-                  emit(f"[tool] {name} input={to_text(payload)}")
-              elif "command" in event_type or "shell" in event_type or "command" in event or "cmd" in event:
-                  command = to_text(event.get("command") or event.get("cmd") or ((event.get("input") or {}).get("command") if isinstance(event.get("input"), dict) else ""))
-                  emit(f"[command] {command}")
+              if event_type == "tool_use":
+                  name = to_text(part.get("tool")) or "tool"
+                  state = part.get("state") if isinstance(part.get("state"), dict) else {}
+                  status = to_text(state.get("status")) or "unknown"
+                  timing = state.get("time") if isinstance(state.get("time"), dict) else {}
+                  start = timing.get("start")
+                  end = timing.get("end")
+                  took = duration_ms(start, end)
+                  took_text = f" took={took}ms" if took is not None else ""
+                  details = input_summary(name, state.get("input"))
+                  details_text = f" {details}" if details else ""
+                  emit(f"{ts_prefix}[tool] {name} status={status}{took_text}{details_text}")
+              elif event_type == "step_start":
+                  message_id = to_text(part.get("messageID"))
+                  emit(f"{ts_prefix}[progress] step_start message={message_id}")
+              elif event_type == "step_finish":
+                  message_id = to_text(part.get("messageID"))
+                  reason = to_text(part.get("reason")) or "unknown"
+                  emit(f"{ts_prefix}[progress] step_finish message={message_id} reason={reason}")
+              elif event_type == "background_wait":
+                  jobs = event.get("jobs")
+                  count = len(jobs) if isinstance(jobs, list) else 0
+                  emit(f"{ts_prefix}[progress] waiting_background_jobs count={count}")
+              elif event_type == "retry":
+                  attempt = to_text(event.get("attempt")) or "?"
+                  emit(f"{ts_prefix}[progress] retry attempt={attempt}")
               elif event_type == "error" or "error" in event:
                   err = event.get("error")
                   message = ""
@@ -373,10 +426,7 @@ jobs:
                       message = to_text(err.get("message"))
                   if not message:
                       message = to_text(event.get("message") or event.get("text"))
-                  emit(f"[error] {message}")
-              elif "progress" in event_type or event_type in ("status", "state"):
-                  message = to_text(event.get("message") or event.get("text") or event.get("status") or event.get("state"))
-                  emit(f"[progress] {message}")
+                  emit(f"{ts_prefix}[error] {message}")
           PY
 
           EXTRA_CONTEXT=""
@@ -481,17 +531,44 @@ jobs:
               echo "== Structured trace (sanitized, best effort) =="
               jq -r '
                 def s(v): (v // empty | tostring);
+                def ts:
+                  if (.timestamp | type) == "number"
+                  then ((.timestamp / 1000) | todateiso8601)
+                  else ""
+                  end;
+                def dur:
+                  if ((.part.state.time.start | type) == "number") and ((.part.state.time.end | type) == "number")
+                  then ((.part.state.time.end - .part.state.time.start) | floor | tostring) + "ms"
+                  else "n/a"
+                  end;
+                def input_keys:
+                  if (.part.state.input | type) == "object"
+                  then ((.part.state.input | keys | join(",")))
+                  else "-"
+                  end;
                 if type != "object" then empty
-                elif ((.type // "") | test("tool"; "i")) or has("tool") or has("tool_name") then
-                  "tool: " + s(.tool.name // .tool // .tool_name // .name) + " input=" + s(.input // .args // .parameters // .arguments // .tool?.input // .tool?.arguments)
-                elif ((.type // "") | test("command|shell"; "i")) or has("command") or has("cmd") then
-                  "command: " + s(.command // .cmd // .input?.command)
-                elif (.type // "") == "error" then
-                  "error: " + s(.error?.message // .message // .text)
-                elif ((.type // "") | test("progress|status|state"; "i")) then
-                  "progress: " + s(.message // .text // .status // .state)
-                else empty
-                end
+                elif .type == "tool_use" then
+                  ((if ts == "" then "" else "[" + ts + "] " end) +
+                  "tool: " + s(.part.tool) +
+                  " status=" + s(.part.state.status) +
+                  " took=" + dur +
+                  " input_keys=" + input_keys)
+                elif .type == "step_start" then
+                  ((if ts == "" then "" else "[" + ts + "] " end) +
+                  "progress: step_start message=" + s(.part.messageID))
+                elif .type == "step_finish" then
+                  ((if ts == "" then "" else "[" + ts + "] " end) +
+                  "progress: step_finish message=" + s(.part.messageID) + " reason=" + s(.part.reason))
+                elif .type == "background_wait" then
+                  ((if ts == "" then "" else "[" + ts + "] " end) +
+                  "progress: waiting_background_jobs count=" + ((.jobs | length | tostring) // "0"))
+                elif .type == "retry" then
+                  ((if ts == "" then "" else "[" + ts + "] " end) +
+                  "progress: retry attempt=" + s(.attempt))
+                elif .type == "error" then
+                  ((if ts == "" then "" else "[" + ts + "] " end) +
+                  "error: " + s(.error.message // .message))
+                else empty end
               ' "$RUNNER_TEMP/opencode-agent.sanitized.jsonl" | tail -n 300 || true
               echo
             fi
