@@ -8,6 +8,7 @@ import MeetingTypeInfo from './MeetingTypeInfo.vue'
 import LoadingState from './LoadingState.vue'
 import SkeletonList from './SkeletonList.vue'
 import SkeletonBlock from './SkeletonBlock.vue'
+import ConfirmationSkeleton from './ConfirmationSkeleton.vue'
 import { listMeetingTypes, type MeetingType } from '../api/generated'
 import { usableMeetingType } from '../meetingType'
 import { useList } from '../lib/useList'
@@ -53,7 +54,8 @@ watch([() => props.id, state], () => {
         @navigate="(path, replace) => emit('navigate', path, replace)" @submission="emit('submission', $event)"
         @completed="returnToCatalog()" @missing="returnToCatalog(true)" />
     </KeepAlive>
-    <LoadingState v-if="state.status === 'loading' && id" status="Загружается доступное время">
+    <ConfirmationSkeleton v-if="state.status === 'loading' && id && confirming" />
+    <LoadingState v-else-if="state.status === 'loading' && id" status="Загружается доступное время">
       <SkeletonBlock class="h-[557.28px] md:h-[436.28px]" />
     </LoadingState>
     <LoadingState v-else-if="state.status === 'loading'" status="Загружаются форматы встреч">

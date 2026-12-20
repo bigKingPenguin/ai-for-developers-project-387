@@ -14,6 +14,7 @@ import MeetingTypeInfo from './MeetingTypeInfo.vue'
 import MeetingInterval from './MeetingInterval.vue'
 import LoadingState from './LoadingState.vue'
 import SkeletonBlock from './SkeletonBlock.vue'
+import ConfirmationSkeleton from './ConfirmationSkeleton.vue'
 import { appointmentRecovery, usableAppointment } from '../lib/appointmentResult'
 import type { Contacts, ContactErrors } from '../lib/guestContacts'
 import { normalizeDetails, validateDetails, type BookingDetails, type DetailErrors } from '../lib/appointmentDetails'
@@ -168,25 +169,27 @@ onMounted(load)
 
 <template>
   <section class="space-y-5">
-    <Card class="gap-2 p-5 wrap-anywhere">
-      <MeetingTypeInfo :meeting-type="meetingType" :topic="confirming ? details.topic : undefined" :purpose="confirming ? details.purpose : undefined" />
-      <template v-if="confirming && selectedDay && selectedSlot">
-        <MeetingInterval class="mt-2 border-t pt-4" :date="selectedDay.date" :interval="selectedSlot" />
-        <GuestContactForm v-model="contacts" v-model:errors="contactErrors" :result="result"
-          @confirm="confirm" @back="emit('navigate', path)" />
-        <p v-if="result === 'unknown'" role="alert" class="mt-4 rounded-lg border border-destructive p-3">Не удалось подтвердить результат бронирования. Возможно, встреча уже забронирована. Обратитесь к владельцу календаря, чтобы уточнить результат.</p>
-      </template>
-    </Card>
-    <template v-if="!confirming">
-      <BookingDetailsForm v-model="details" v-model:errors="detailErrors" />
-      <LoadingState v-if="state.status === 'loading'" status="Загружается доступное время">
-        <SkeletonBlock class="h-[557.28px] md:h-[436.28px]" />
-      </LoadingState>
-      <div v-else-if="state.status === 'error'" class="list-state">
-        <p role="alert">Не удалось загрузить доступное время</p>
-        <Button variant="outline" @click="load">Попробовать снова</Button>
-      </div>
-      <Card v-else class="grid gap-6 p-4 sm:p-6 md:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+    <ConfirmationSkeleton v-if="confirming && state.status === 'loading'" />
+    <template v-else>
+      <Card class="gap-2 p-5 wrap-anywhere">
+        <MeetingTypeInfo :meeting-type="meetingType" :topic="confirming ? details.topic : undefined" :purpose="confirming ? details.purpose : undefined" />
+        <template v-if="confirming && selectedDay && selectedSlot">
+          <MeetingInterval class="mt-2 border-t pt-4" :date="selectedDay.date" :interval="selectedSlot" />
+          <GuestContactForm v-model="contacts" v-model:errors="contactErrors" :result="result"
+            @confirm="confirm" @back="emit('navigate', path)" />
+          <p v-if="result === 'unknown'" role="alert" class="mt-4 rounded-lg border border-destructive p-3">Не удалось подтвердить результат бронирования. Возможно, встреча уже забронирована. Обратитесь к владельцу календаря, чтобы уточнить результат.</p>
+        </template>
+      </Card>
+      <template v-if="!confirming">
+        <BookingDetailsForm v-model="details" v-model:errors="detailErrors" />
+        <LoadingState v-if="state.status === 'loading'" status="Загружается доступное время">
+          <SkeletonBlock class="h-[557.28px] md:h-[436.28px]" />
+        </LoadingState>
+        <div v-else-if="state.status === 'error'" class="list-state">
+          <p role="alert">Не удалось загрузить доступное время</p>
+          <Button variant="outline" @click="load">Попробовать снова</Button>
+        </div>
+        <Card v-else class="grid gap-6 p-4 sm:p-6 md:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
         <div class="min-w-0">
           <h2 class="mb-5 text-lg font-semibold">Выберите дату</h2>
           <Calendar v-if="active" locale="ru-RU" weekday-format="short" :week-starts-on="1" prevent-deselect
@@ -212,10 +215,11 @@ onMounted(load)
           </template>
         </div>
       </Card>
-      <Card v-if="selectedDay && selectedSlot" class="items-start gap-3 p-5">
-        <p role="status">{{ displayDate(selectedDay.date) }} · {{ selectedSlot.start }}–{{ selectedSlot.end }} МСК. Время ещё не забронировано.</p>
-        <Button @click="review">Продолжить</Button>
-      </Card>
+        <Card v-if="selectedDay && selectedSlot" class="items-start gap-3 p-5">
+          <p role="status">{{ displayDate(selectedDay.date) }} · {{ selectedSlot.start }}–{{ selectedSlot.end }} МСК. Время ещё не забронировано.</p>
+          <Button @click="review">Продолжить</Button>
+        </Card>
+      </template>
     </template>
   </section>
 </template>

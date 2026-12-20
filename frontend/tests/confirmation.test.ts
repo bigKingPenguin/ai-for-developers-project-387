@@ -163,6 +163,33 @@ afterEach(() => {
   app?.unmount()
   vi.resetAllMocks()
 })
+test('подтверждение показывает один скелетон карточки при загрузке каталога', async () => {
+  await review('Цель встречи')
+  expect(location.pathname).toBe('/book/m/confirm')
+  let resolveList!: (value: unknown) => void
+  sdk.listMeetingTypes.mockReturnValueOnce(new Promise(done => { resolveList = done }))
+  document.querySelector<HTMLAnchorElement>('header a[href="/book"]')!.click()
+  await vi.waitFor(() => expect(location.pathname).toBe('/book'))
+  await vi.waitFor(() => expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(5))
+  history.pushState({ position: 99 }, '', '/book/m/confirm')
+  window.dispatchEvent(new PopStateEvent('popstate'))
+  await vi.waitFor(() => expect(document.title).toBe('Подтверждение бронирования — By Appointment Only'))
+  const skeletons = () => [...document.querySelectorAll('main [data-slot=skeleton]')]
+  const status = () => document.querySelector('main [aria-busy=true] [role=status]')
+  expect(skeletons()).toHaveLength(1)
+  expect(skeletons()[0].className).toContain('h-[594px] md:h-[470px]')
+  expect(status()?.textContent).toContain('Загружаются данные для подтверждения бронирования')
+  expect(status()?.classList.contains('sr-only')).toBe(true)
+  expect(skeletons()[0].getAttribute('aria-hidden')).toBe('true')
+  expect(text()).not.toContain('Загружаем форматы встреч…')
+  expect(text()).not.toContain('Загружаем доступное время…')
+  resolveList(success([meetingType]))
+  await vi.waitFor(() => expect(skeletons()).toHaveLength(0))
+  expect(document.querySelector('main [aria-busy=true]')).toBeNull()
+  expect(location.pathname).toBe('/book/m/confirm')
+  expect(field('guestEmail')).not.toBeNull()
+})
+
 test('подтверждение показывает название этапа и возвращает к бронированию', async () => {
   await review()
   expect(location.pathname).toBe('/book/m/confirm')

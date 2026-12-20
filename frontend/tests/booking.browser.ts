@@ -460,3 +460,81 @@ test('блок выбора даты и времени показывает од
     await page.close()
   }
 })
+
+test('подтверждение показывает один скелетон карточки, совпадающий с формой по размеру и доступности', async (context) => {
+  const server = await startServer()
+  context.after(server.close)
+  const browser = await chromium.launch()
+  context.after(() => browser.close())
+  const seedPage = await browser.newPage({ baseURL: server.address })
+  const created = await seedPage.request.post('/api/meeting-types', {
+    data: { title: 'Консультация', description: 'Пробный формат', durationMinutes: 30 },
+  })
+  assert.equal(created.status(), 201)
+  const meetingType = await created.json()
+  await seedPage.close()
+  const days = Array.from({ length: 14 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 11, 14 + i)).toISOString().slice(0, 10),
+    slots: i === 0 ? [{ start: '11:00', end: '11:30' }] : [],
+  }))
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 }]) {
+    const page = await browser.newPage({ baseURL: server.address, viewport, timezoneId: 'Europe/Moscow' })
+    await page.route('**/availability', route => route.fulfill({ json: { days } }))
+    await page.goto(`/book/${meetingType.id}`)
+    await page.locator('[data-slot=calendar-grid]').waitFor()
+    await page.getByLabel('Тема', { exact: true }).fill('Тема встречи')
+    await page.getByLabel('Цель', { exact: true }).fill('Цель встречи')
+    await page.locator(`[data-slot=calendar-grid] [data-value="${days[0].date}"]`).click()
+    await page.getByRole('button', { name: '11:00', exact: true }).click()
+    await page.getByRole('button', { name: 'Продолжить' }).click()
+    await page.waitForURL(`**/book/${meetingType.id}/confirm`)
+    const card = page.locator('main [data-slot=card]')
+    await card.waitFor()
+    const loaded = await card.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return { width: rect.width, height: rect.height, radius: getComputedStyle(el).borderRadius }
+    })
+    let releaseCatalog!: () => void
+    const catalogGate = new Promise<void>(resolve => { releaseCatalog = resolve })
+    await page.route('**/api/meeting-types', async route => {
+      await catalogGate
+      await route.fulfill({ json: [meetingType] })
+    })
+    await page.getByRole('link', { name: 'Бронирование', exact: true }).click()
+    await page.waitForURL('**/book')
+    await page.locator('[data-slot=skeleton]').first().waitFor()
+    assert.equal(await page.locator('[data-slot=skeleton]').count(), 5)
+    await page.evaluate(id => {
+      history.pushState({ position: 99 }, '', `/book/${id}/confirm`)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    }, meetingType.id)
+    await page.waitForURL(`**/book/${meetingType.id}/confirm`)
+    const skeleton = page.locator('[data-slot=skeleton]')
+    await skeleton.first().waitFor()
+    assert.equal(await skeleton.count(), 1)
+    const shape = await skeleton.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      return { width: rect.width, height: rect.height, radius: style.borderRadius, animation: style.animationName }
+    })
+    assert.equal(shape.width, loaded.width)
+    assert.ok(Math.abs(shape.height - loaded.height) < 1, `${shape.height} vs ${loaded.height}`)
+    assert.equal(shape.radius, loaded.radius)
+    assert.notEqual(shape.animation, 'none')
+    assert.equal(await page.locator('[aria-busy=true] [role=status]').evaluate(el => el.classList.contains('sr-only')), true)
+    assert.equal(await page.getByText('Загружаем форматы встреч…').count(), 0)
+    assert.equal(await page.getByText('Загружаем доступное время…').count(), 0)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    assert.equal(await skeleton.evaluate(el => getComputedStyle(el).animationName), 'none')
+    assert.equal(await skeleton.evaluate(el => el.getBoundingClientRect().height), shape.height)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    releaseCatalog()
+    await page.getByRole('button', { name: 'Подтвердить бронирование' }).waitFor()
+    assert.equal(await page.locator('[data-slot=skeleton]').count(), 0)
+    assert.equal(await page.locator('[aria-busy=true]').count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Подтвердить бронирование' }).count(), 1)
+    assert.equal(await page.getByRole('button', { name: 'Подтверждаем бронирование…' }).count(), 0)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    await page.close()
+  }
+})
