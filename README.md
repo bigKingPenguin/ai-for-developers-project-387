@@ -166,6 +166,14 @@ Workflow `.github/workflows/opencode-triage.yml` выполняет автотр
 - Используются те же версии, что и в ручном запуске по комментариям: Node.js `24`, OpenCode CLI `2.5.1`, модель `opencode/deepseek-v4.1-flash`.
 - Для публикации комментариев используется только `GH_TOKEN=${{ secrets.GITHUB_TOKEN }}`; `AGENT_GITHUB_TOKEN` в автотриаже не используется.
 
+Workflow `.github/workflows/opencode-audit.yml` выполняет регулярный аудит опубликованного приложения по Lighthouse и фиксирует результат через OpenCode.
+
+- Расписание: каждый понедельник в `09:17` UTC (`17 9 * * 1`) и ручной запуск `workflow_dispatch`.
+- Для адреса проверяемого приложения задайте repository variable `APP_URL` (например, URL Render-сервиса).
+- Версии в аудите фиксированы: Node.js `24`, OpenCode CLI `2.5.1`, модель `opencode/deepseek-v4.1-flash`.
+- В ручном запуске доступен учебный флаг `demo` (по умолчанию `false`). При `demo=true` используется статичный учебный отчёт с меткой demo и демонстрационной находкой.
+- Полный JSON-отчёт Lighthouse, компактная сводка и вывод OpenCode сохраняются в артефакт запуска Actions; комментарии и задачи аудита публикуются в Issues репозитория.
+
 Ограничения OpenCode:
 
 - в `opencode.json` запрещён `external_directory` с исключением для `~/.agents/skills/*`;
