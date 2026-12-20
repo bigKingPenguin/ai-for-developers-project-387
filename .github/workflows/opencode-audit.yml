@@ -17,7 +17,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  schedule-window:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    outputs:
+      should_run: ${{ steps.window.outputs.should_run }}
+    steps:
+      - name: Check audit schedule window
+        id: window
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${EVENT_NAME}" = "schedule" ]; then
+            today_msk="$(TZ=Europe/Moscow date +%F)"
+            if [ "${today_msk}" \> "2027-01-03" ]; then
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_run=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          echo "should_run=false" >> "$GITHUB_OUTPUT"
+
   audit:
+    needs: schedule-window
+    if: ${{ needs.schedule-window.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
