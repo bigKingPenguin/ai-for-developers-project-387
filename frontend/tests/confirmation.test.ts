@@ -94,6 +94,15 @@ afterEach(() => {
   app?.unmount()
   vi.resetAllMocks()
 })
+test('подтверждение показывает название этапа и возвращает к бронированию', async () => {
+  await review()
+  expect(location.pathname).toBe('/book/m/confirm')
+  expect(document.querySelector('h1')?.textContent).toBe('Подтверждение бронирования')
+  expect(document.title).toBe('Подтверждение бронирования — By Appointment Only')
+  const back = document.querySelector<HTMLAnchorElement>('main a')
+  expect(back?.textContent.trim()).toBe('К бронированию')
+  expect(back?.getAttribute('href')).toBe('/book/m')
+})
 test('гость сверяет сведения, исправляет контакты и однократно подтверждает бронирование', async () => {
   await review()
   for (const value of ['Встреча', 'Обсуждение проекта', '30 минут', '14 декабря, понедельник', '11:00–11:30', 'МСК']) {

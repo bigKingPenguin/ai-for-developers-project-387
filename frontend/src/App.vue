@@ -29,10 +29,10 @@ const submission = ref<SubmissionState>('idle')
 const { route, navigate, follow } = usePageNavigation(submission)
 const currentSection = computed(() => sections.find(section => section.path === route.value?.root))
 const title = computed(() => route.value?.confirm ? 'Подтверждение бронирования'
-  : route.value?.id ? 'Выберите дату и время' : currentSection.value?.sectionTitle)
+  : route.value?.id ? 'Бронирование' : currentSection.value?.sectionTitle)
 const heading = ref<HTMLElement>()
 const back = computed(() => route.value?.confirm && route.value.id && submission.value !== 'unknown'
-  ? { href: timePath(route.value.id), text: 'К дате и времени' }
+  ? { href: timePath(route.value.id), text: 'К бронированию' }
   : route.value?.id ? { href: '/book', text: 'К форматам встреч' } : { href: '/', text: 'На главную' })
 
 watch(route, (to, from) => {
