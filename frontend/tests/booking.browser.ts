@@ -304,3 +304,82 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 
     }
   })
 }
+
+test('изменение темы и цели после возврата через историю требует повторной проверки', async context => {
+  const server = await startServer()
+  context.after(server.close)
+  const browser = await chromium.launch()
+  context.after(() => browser.close())
+  const page = await browser.newPage({ baseURL: server.address, viewport: { width: 1440, height: 900 }, timezoneId: 'Europe/Moscow' })
+  page.setDefaultTimeout(5000)
+  const created = await page.request.post('/api/meeting-types', {
+    data: { title: 'Консультация', description: 'Пробный формат', durationMinutes: 30 },
+  })
+  assert.equal(created.status(), 201)
+  const { id } = await created.json()
+  await page.clock.setFixedTime(new Date('2026-12-07T12:00:00+03:00'))
+  const start = parseDate('2026-12-07').add({ days: 1 })
+  const days = Array.from({ length: 14 }, (_, i) => ({
+    date: start.add({ days: i }).toString(),
+    slots: i === 6 ? [{ start: '11:00', end: '11:30' }] : [],
+  }))
+  await page.route('**/availability', route => route.fulfill({ json: { days } }))
+  await page.goto(`/book/${id}`)
+  const bookUrl = page.url()
+  const topicInput = page.getByLabel('Тема', { exact: true })
+  const purposeInput = page.getByLabel('Цель', { exact: true })
+  await topicInput.fill('Первая тема')
+  await purposeInput.fill('Первая цель')
+  await page.locator(`[data-slot=calendar-grid] [data-value="${days[6].date}"]`).click()
+  await page.getByRole('button', { name: '11:00', exact: true }).click()
+  await page.getByRole('button', { name: 'Продолжить' }).click()
+  await page.waitForURL(`${bookUrl}/confirm`)
+
+  await page.goBack()
+  await page.waitForURL(bookUrl)
+  await purposeInput.fill('  Обновлённая цель  ')
+  await page.goForward()
+  await page.waitForURL(bookUrl)
+  assert.equal(await topicInput.inputValue(), 'Первая тема')
+  assert.equal(await purposeInput.inputValue(), '  Обновлённая цель  ')
+
+  await page.getByRole('button', { name: 'Продолжить' }).click()
+  await page.waitForURL(`${bookUrl}/confirm`)
+  await page.getByText('Обновлённая цель', { exact: true }).waitFor()
+  await page.goBack()
+  await page.waitForURL(bookUrl)
+  await topicInput.fill('   ')
+  await page.goForward()
+  await page.waitForURL(bookUrl)
+  assert.equal(await topicInput.inputValue(), '   ')
+  assert.equal(await purposeInput.inputValue(), 'Обновлённая цель')
+
+  await page.getByRole('button', { name: 'Продолжить' }).click()
+  await page.getByText('Заполните поле', { exact: true }).waitFor()
+  assert.equal(new URL(page.url()).pathname, new URL(bookUrl).pathname)
+
+  await topicInput.fill('  Новая тема  ')
+  await purposeInput.fill('   ')
+  await page.getByRole('button', { name: 'Продолжить' }).click()
+  await page.waitForURL(`${bookUrl}/confirm`)
+  await page.getByText('Новая тема', { exact: true }).waitFor()
+  await page.getByLabel('Имя', { exact: true }).fill('Гость')
+  await page.getByLabel('Email', { exact: true }).fill('guest@example.org')
+  let body: Record<string, unknown> | undefined
+  await page.route('**/api/appointments', async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    body = route.request().postDataJSON()
+    await route.fulfill({
+      status: 201,
+      json: {
+        id: 'appointment-1', topic: body!.topic, date: days[6].date, start: '11:00', end: '11:30',
+        guestName: 'Гость', guestEmail: 'guest@example.org',
+        meetingType: { id, title: 'Консультация', description: 'Пробный формат', durationMinutes: 30 },
+      },
+    })
+  })
+  await page.getByRole('button', { name: 'Подтвердить бронирование' }).click()
+  await page.getByText('Встреча забронирована', { exact: true }).waitFor()
+  assert.equal(body?.topic, 'Новая тема')
+  assert.equal('purpose' in body!, false)
+})

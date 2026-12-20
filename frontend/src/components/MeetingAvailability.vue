@@ -39,7 +39,7 @@ function guardStep() {
   else if (props.confirming && !reviewed.value) emit('navigate', path, true)
 }
 watch(() => props.confirming, guardStep)
-watch(selectedSlot, () => { reviewed.value = false }, { flush: 'sync' })
+watch([selectedSlot, () => details.value.topic, () => details.value.purpose], () => { reviewed.value = false }, { flush: 'sync' })
 onDeactivated(() => { active.value = false })
 onActivated(() => {
   active.value = true
