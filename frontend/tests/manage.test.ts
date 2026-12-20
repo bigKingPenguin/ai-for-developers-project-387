@@ -60,12 +60,35 @@ test('при открытии предстоящих встреч загрузк
   let resolve!: (value: unknown) => void
   upcoming.mockReturnValue(new Promise(done => { resolve = done }))
   await openUpcoming()
-  await vi.waitFor(() => expect(text()).toContain('Загружаем предстоящие встречи…'))
+  await vi.waitFor(() => expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(5))
+  expect(text()).not.toContain('Загружаем предстоящие встречи…')
   expect(text()).not.toContain('Предстоящих встреч нет')
+  const status = document.querySelector('main [aria-busy=true] [role=status]')!
+  expect(status.textContent).toContain('Загружаются предстоящие встречи')
+  expect(status.classList.contains('sr-only')).toBe(true)
+  expect([...document.querySelectorAll('main [data-slot=skeleton]')].every(el => el.getAttribute('aria-hidden') === 'true')).toBe(true)
+  expect(document.querySelector('main .list-state')).toBeNull()
   resolve(success([]))
   await vi.waitFor(() => expect(text()).toContain('Предстоящих встреч нет'))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
+  expect(document.querySelector('main [aria-busy=true]')).toBeNull()
   expect(list).toHaveBeenCalledTimes(1)
   expect(upcoming).toHaveBeenCalledTimes(1)
+})
+
+test('после ошибки предстоящих встреч повтор показывает пять скелетонов', async () => {
+  upcoming.mockRejectedValueOnce(new Error('offline'))
+  let resolve!: (value: unknown) => void
+  upcoming.mockReturnValueOnce(new Promise(done => { resolve = done }))
+  await openUpcoming()
+  await vi.waitFor(() => expect(text()).toContain('Не удалось загрузить предстоящие встречи'))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
+  button('Попробовать снова').click()
+  await vi.waitFor(() => expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(5))
+  expect(text()).not.toContain('Загружаем предстоящие встречи…')
+  resolve(success([]))
+  await vi.waitFor(() => expect(text()).toContain('Предстоящих встреч нет'))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
 })
 
 test.each([

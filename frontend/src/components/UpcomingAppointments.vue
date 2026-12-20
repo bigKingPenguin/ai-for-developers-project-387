@@ -10,6 +10,8 @@ import { Card } from './ui/card'
 import { User } from '@lucide/vue'
 import MeetingInterval from './MeetingInterval.vue'
 import MeetingTypeInfo from './MeetingTypeInfo.vue'
+import LoadingState from './LoadingState.vue'
+import SkeletonList from './SkeletonList.vue'
 
 const { state, load } = useList<UpcomingAppointment>(listUpcomingAppointments, usableUpcoming)
 
@@ -27,7 +29,9 @@ function usableUpcoming(item: UpcomingAppointment | null) {
 
 <template>
   <section>
-    <p v-if="state.status === 'loading'" class="list-state text-muted-foreground" role="status">Загружаем предстоящие встречи…</p>
+    <LoadingState v-if="state.status === 'loading'" status="Загружаются предстоящие встречи">
+      <SkeletonList item-class="h-[197px] md:h-[177px]" />
+    </LoadingState>
     <div v-else-if="state.status === 'error'" class="list-state">
       <p role="alert">Не удалось загрузить предстоящие встречи</p>
       <Button class="mt-3" variant="outline" @click="load">Попробовать снова</Button>
