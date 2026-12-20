@@ -30,14 +30,22 @@ test('с главной можно перейти в каталог формат
 })
 
 test.each([
-  ['/book', 'Забронировать встречу', 'Загружаем форматы встреч…'],
-  ['/b%6Fok', 'Забронировать встречу', 'Загружаем форматы встреч…'],
-  ['/manage', 'Управление встречами', 'Загружаем форматы встреч…'],
-])('по адресу %s доступны сообщение раздела и возврат на главную', (path, title, message) => {
+  ['/book', 'Забронировать встречу', 'Загружаются форматы встреч'],
+  ['/b%6Fok', 'Забронировать встречу', 'Загружаются форматы встреч'],
+  ['/manage', 'Управление встречами', 'Загружаются форматы встреч'],
+])('по адресу %s доступны сообщение раздела, скелетоны загрузки и возврат на главную', (path, title, statusText) => {
   openPage(path)
   expect(document.title).toBe(`${title} — By Appointment Only`)
   expect(document.querySelector('h1')?.textContent).toBe(title)
-  expect(document.querySelector('main')?.textContent).toContain(message)
+  const main = document.querySelector('main')!
+  expect(main.textContent).not.toContain('Загружаем форматы встреч…')
+  expect(main.querySelectorAll('[data-slot=skeleton]')).toHaveLength(5)
+  const busy = main.querySelector('[aria-busy=true]')!
+  expect(busy).not.toBeNull()
+  const status = busy.querySelector('[role=status]')!
+  expect(status.textContent).toContain(statusText)
+  expect(status.classList.contains('sr-only')).toBe(true)
+  expect([...main.querySelectorAll('[data-slot=skeleton]')].every(el => el.getAttribute('aria-hidden') === 'true')).toBe(true)
   const back = document.querySelector('main a')
   expect(back?.textContent.trim()).toBe('На главную')
   expect(back?.getAttribute('href')).toBe('/')

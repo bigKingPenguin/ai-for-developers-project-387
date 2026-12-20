@@ -143,7 +143,8 @@ test('после создания владелец видит успех; при
   let resolve!: (value: unknown) => void
   create.mockReturnValueOnce(new Promise(done => { resolve = done }))
   openManage()
-  expect(text()).toContain('Загружаем форматы встреч…')
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(5)
+  expect(text()).not.toContain('Загружаем форматы встреч…')
   await vi.waitFor(() => expect(text()).toContain('Вы ещё не создали ни одного формата встречи'))
   await openForm()
   expect(input('title').value).toBe('')
@@ -168,6 +169,24 @@ test('после создания владелец видит успех; при
   expect(list).toHaveBeenCalledTimes(3)
   await openForm()
   expect([input('title').value, input('description').value, duration().textContent.trim()]).toEqual(['', '', '30 минут'])
+})
+
+test('после создания формата повторная загрузка списка показывает пять скелетонов', async () => {
+  let resolveList!: (value: unknown) => void
+  list.mockResolvedValueOnce(success([])).mockReturnValueOnce(new Promise(done => { resolveList = done }))
+  create.mockResolvedValueOnce(success(item, 201))
+  openManage()
+  await vi.waitFor(() => expect(text()).toContain('Вы ещё не создали ни одного формата встречи'))
+  await openForm()
+  enter('title', item.title)
+  enter('description', item.description)
+  submit()
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(5)
+  expect(text()).not.toContain('Загружаем форматы встреч…')
+  resolveList(success([item]))
+  await vi.waitFor(() => expect(text()).toContain(item.description))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
 })
 
 test.each(examples)('$name: форма и API используют общие примеры текста', async e => {

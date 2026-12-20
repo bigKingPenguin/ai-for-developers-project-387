@@ -94,3 +94,59 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 
     assert.equal(await tabs.last().getAttribute('aria-current'), 'page')
   })
 }
+
+test('каталог показывает пять скелетонов карточек с формой, доступностью и reduced motion', async (context) => {
+  const server = await startServer()
+  context.after(server.close)
+  const browser = await chromium.launch()
+  context.after(() => browser.close())
+  const formats = [{ id: 'short', title: 'Встреча', description: 'Коротко', durationMinutes: 30 }]
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 360, height: 800 }]) {
+    const page = await browser.newPage({ baseURL: server.address, viewport })
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/api/meeting-types', async route => {
+      await gate
+      await route.fulfill({ json: formats })
+    })
+    await page.goto('/book')
+    const skeleton = page.locator('[data-slot=skeleton]')
+    await skeleton.first().waitFor()
+    assert.equal(await skeleton.count(), 5)
+    assert.equal(await page.locator('main [aria-busy=true]').count(), 1)
+    assert.equal(await page.locator('[aria-busy=true] [role=status]').evaluate(el => el.classList.contains('sr-only')), true)
+    assert.equal(await page.getByText('Загружаем форматы встреч…').count(), 0)
+    assert.equal(await skeleton.evaluateAll(nodes => nodes.every(el => el.getAttribute('aria-hidden') === 'true')), true)
+    const geometry = await skeleton.first().evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      return {
+        x: rect.x, width: rect.width, height: rect.height, radius: style.borderRadius,
+        animation: style.animationName, background: style.backgroundColor,
+      }
+    })
+    assert.notEqual(geometry.animation, 'none')
+    assert.notEqual(geometry.background, 'rgba(0, 0, 0, 0)')
+    const spacing = await skeleton.evaluateAll(nodes => nodes[1].getBoundingClientRect().top - nodes[0].getBoundingClientRect().bottom)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    assert.equal(await skeleton.first().evaluate(el => getComputedStyle(el).animationName), 'none')
+    assert.deepEqual(await skeleton.first().evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return [rect.width, rect.height, getComputedStyle(el).borderRadius]
+    }), [geometry.width, geometry.height, geometry.radius])
+    release()
+    const card = page.locator('main li [data-slot=card]')
+    await card.waitFor()
+    const loaded = await card.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return { width: rect.width, height: rect.height, radius: getComputedStyle(el).borderRadius }
+    })
+    assert.equal(loaded.width, geometry.width)
+    assert.equal(loaded.height, geometry.height)
+    assert.equal(loaded.radius, geometry.radius)
+    assert.ok(spacing > 0)
+    assert.equal(await page.locator('[data-slot=skeleton]').count(), 0)
+    assert.equal(await page.locator('main [aria-busy=true]').count(), 0)
+    await page.close()
+  }
+})

@@ -190,11 +190,39 @@ test('гость отличает загрузку от пустого ката�
   const pending = new Promise(done => { resolve = done })
   list.mockReturnValueOnce(pending)
   openCatalog()
-  expect(text()).toContain('Загружаем форматы встреч…')
+  expect(text()).not.toContain('Загружаем форматы встреч…')
   expect(text()).not.toContain('Пока нет форматов встреч')
+  const skeletons = [...document.querySelectorAll('main [data-slot=skeleton]')]
+  expect(skeletons).toHaveLength(5)
+  expect(skeletons.every(el => el.getAttribute('aria-hidden') === 'true')).toBe(true)
+  const busy = document.querySelector('main [aria-busy=true]')
+  expect(busy).not.toBeNull()
+  const status = busy!.querySelector('[role=status]')!
+  expect(status.textContent).toContain('Загружаются форматы встреч')
+  expect(status.classList.contains('sr-only')).toBe(true)
+  expect(document.querySelector('main .list-state')).toBeNull()
   resolve(success([]))
   await vi.waitFor(() => expect(text()).toContain('Пока нет форматов встреч'))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
+  expect(document.querySelector('main [aria-busy=true]')).toBeNull()
+  expect(document.querySelector('main [role=status]')).not.toBeNull()
+  expect(text()).toContain('Пока нет форматов встреч')
+})
+
+test('после ошибки каталога повтор снова показывает пять скелетонов', async () => {
+  list.mockRejectedValueOnce(new Error('Сервис недоступен'))
+  let resolve!: (value: unknown) => void
+  list.mockReturnValueOnce(new Promise(done => { resolve = done }))
+  openCatalog()
+  await vi.waitFor(() => expect(text()).toContain('Не удалось загрузить форматы встреч'))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
+  button('Попробовать снова').click()
+  await vi.waitFor(() => expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(5))
+  expect(document.querySelector('main [aria-busy=true]')).not.toBeNull()
   expect(text()).not.toContain('Загружаем форматы встреч…')
+  resolve(success([]))
+  await vi.waitFor(() => expect(text()).toContain('Пока нет форматов встреч'))
+  expect(document.querySelectorAll('main [data-slot=skeleton]')).toHaveLength(0)
 })
 
 test.each([
